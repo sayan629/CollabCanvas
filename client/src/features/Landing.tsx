@@ -10,7 +10,7 @@ export function Brand() {
   </span>CollabCanvas</span>
 }
 
-function BoardPreview({ paused }: { paused: boolean }) {
+function BoardPreview() {
   const reduced = useReducedMotion()
   const [tool, setTool] = useState('Select')
   const [selected, setSelected] = useState(false)
@@ -67,8 +67,8 @@ function BoardPreview({ paused }: { paused: boolean }) {
             : <g key={i}><rect x={p.x - 25} y={p.y - 20} width="50" height="40" rx="3" fill="#B7F3D0" stroke="#111418"/><path d={`M ${p.x - 16} ${p.y - 4} h 30 m -30 8 h 22`} stroke="#707981" strokeWidth="2"/></g>)}
           {strokes.map((d, i) => <path key={i} d={d} fill="none" stroke="#25C77A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>)}
         </svg>
-        <motion.div className="demo-cursor cursor-one" aria-hidden="true" animate={reduced || paused ? { x: 0, y: 0 } : { x: [0, 22, 8, 0], y: [0, -12, 9, 0] }} transition={{ duration: 7, repeat: reduced || paused ? 0 : Infinity, ease: 'easeInOut' }}><MousePointer2 size={19} fill="currentColor"/> Maya</motion.div>
-        <motion.div className="demo-cursor cursor-two" aria-hidden="true" animate={reduced || paused ? { x: 0, y: 0 } : { x: [0, -18, 5, 0], y: [0, 13, -7, 0] }} transition={{ duration: 8, repeat: reduced || paused ? 0 : Infinity, ease: 'easeInOut' }}><MousePointer2 size={19} fill="currentColor"/> Leo</motion.div>
+        <motion.div className="demo-cursor cursor-one" aria-hidden="true" animate={reduced ? { x: 0, y: 0 } : { x: [0, 22, 8, 0], y: [0, -12, 9, 0] }} transition={{ duration: 7, repeat: reduced ? 0 : Infinity, ease: 'easeInOut' }}><MousePointer2 size={19} fill="currentColor"/> Maya</motion.div>
+        <motion.div className="demo-cursor cursor-two" aria-hidden="true" animate={reduced ? { x: 0, y: 0 } : { x: [0, -18, 5, 0], y: [0, 13, -7, 0] }} transition={{ duration: 8, repeat: reduced ? 0 : Infinity, ease: 'easeInOut' }}><MousePointer2 size={19} fill="currentColor"/> Leo</motion.div>
       </div>
       <div className="preview-tools" aria-label="Preview tools">{tools.map(({ name, icon: Icon }) => <button key={name} aria-pressed={tool === name} onClick={() => setTool(name)} title={name}><Icon size={17}/><span>{name}</span></button>)}
         <button aria-label="Reset preview" title="Reset preview" onClick={() => { setNotes([]); setStrokes([]); setSelected(false); setTool('Select') }}><RotateCcw size={16}/></button>
@@ -127,7 +127,6 @@ function AuthDialog({ mode, close, change }: { mode: 'login' | 'register'; close
 
 export function Landing() {
   const [auth, setAuth] = useState<'login' | 'register' | null>(null)
-  const [paused, setPaused] = useState(false)
   const reduced = useReducedMotion()
   const { scrollYProgress } = useScroll()
   const drift = useTransform(scrollYProgress, [0, .5], [0, 35])
@@ -146,20 +145,19 @@ export function Landing() {
             <a className="explore-link" href="#how-it-works">See how it works <ArrowDown size={16}/></a></div>
           <div className="hero-foot"><span className="avatar-stack"><b>M</b><b>L</b><b>S</b></span><span>Made for teams that think visually</span></div>
         </div>
-        <div className="hero-preview"><motion.div style={{ y: reduced ? 0 : drift }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .65, delay: .12 }}><BoardPreview paused={paused} /></motion.div></div>
+        <div className="hero-preview"><motion.div style={{ y: reduced ? 0 : drift }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .65, delay: .12 }}><BoardPreview /></motion.div></div>
       </section>
-      <div className="marquee" aria-label="Brainstorm, sketch, map, plan, create"><motion.div className="marquee-track"
-        animate={reduced || paused ? { x: '0%' } : { x: ['0%', '-50%'] }} transition={{ duration: reduced || paused ? 0 : 32, repeat: reduced || paused ? 0 : Infinity, ease: 'linear' }}>
+      <div className="marquee" tabIndex={0} aria-label="Brainstorm, sketch, map, plan, create"><div className="marquee-track">
         {[0, 1].map((n) => <div className="marquee-group" key={n} aria-hidden={n === 1}>{['Brainstorm', 'Sketch', 'Map', 'Plan', 'Create'].map((word) => <span key={word}>{word}<i>✳</i></span>)}</div>)}
-      </motion.div><button className="motion-control" onClick={() => setPaused(!paused)} aria-pressed={paused}>{paused ? 'Play motion' : 'Pause motion'}</button></div>
+      </div></div>
       <RevealSection id="features">
         <div className="story-heading"><div className="landing-kicker">01 / THE WORKSPACE</div><h2>From first thought<br/>to shared direction.</h2><p>Give every idea a place to grow with tools designed for visual collaboration.</p></div>
         <div className="feature-story">
-          <div className="feature-illustration"><FeatureArt paused={paused}/></div>
+          <div className="feature-illustration"><FeatureArt /></div>
           <div className="feature-copy"><Layers3 size={26}/><h3>One canvas, endless possibility.</h3><p>Sketch freely, arrange shapes and connect ideas with sticky notes and images. Zoom out to see the bigger picture or dive into the details.</p></div>
         </div>
         <div className="feature-story reverse">
-          <div className="feature-illustration presence-art"><PresenceArt paused={paused}/></div>
+          <div className="feature-illustration presence-art"><PresenceArt /></div>
           <div className="feature-copy"><MousePointer2 size={26}/><h3>See the team in real time.</h3><p>Follow live cursors, share a board link and work side by side. Set editor or viewer access for every collaborator.</p></div>
         </div>
       </RevealSection>
@@ -180,17 +178,17 @@ function RevealSection({ id, children }: { id: string; children: React.ReactNode
     whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: .12 }} transition={{ duration: .5 }}>{children}</motion.section>
 }
 
-function FeatureArt({ paused }: { paused: boolean }) {
+function FeatureArt() {
   const reduced = useReducedMotion()
   return <svg viewBox="0 0 380 240" aria-hidden="true"><rect x="42" y="27" width="188" height="142" rx="12" fill="#B7F3D0" transform="rotate(-8 136 98)"/>
-    <motion.g animate={reduced || paused ? { y: 0 } : { y: [0, -5, 0] }} transition={{ duration: 5, repeat: reduced || paused ? 0 : Infinity }}><rect x="132" y="70" width="180" height="130" rx="12" fill="#25C77A"/>
+    <motion.g animate={reduced ? { y: 0 } : { y: [0, -5, 0] }} transition={{ duration: 5, repeat: reduced ? 0 : Infinity }}><rect x="132" y="70" width="180" height="130" rx="12" fill="#25C77A"/>
       <circle cx="184" cy="121" r="24" fill="#111418"/><rect x="217" y="98" width="48" height="48" rx="5" fill="#E7FFF2"/></motion.g>
     <path d="M67 191h67" stroke="#707981" strokeWidth="3" strokeLinecap="round"/><path d="m68 183 15-16 14 9 25-30" fill="none" stroke="#111418" strokeWidth="3"/></svg>
 }
-function PresenceArt({ paused }: { paused: boolean }) {
+function PresenceArt() {
   const reduced = useReducedMotion()
   return <svg viewBox="0 0 380 240" aria-hidden="true"><path d="M45 170 Q95 30 186 110 T333 63" fill="none" stroke="#707981" strokeWidth="2" strokeDasharray="5 7"/>
-    <motion.g animate={reduced || paused ? { x: 0, y: 0 } : { x: [0, 12, 0], y: [0, -8, 0] }} transition={{ duration: 5, repeat: reduced || paused ? 0 : Infinity }}>
+    <motion.g animate={reduced ? { x: 0, y: 0 } : { x: [0, 12, 0], y: [0, -8, 0] }} transition={{ duration: 5, repeat: reduced ? 0 : Infinity }}>
       <path d="m111 67 10 38 9-13 16-4Z" fill="#25C77A" stroke="#111418" strokeWidth="2"/><rect x="130" y="100" width="63" height="24" rx="5" fill="#25C77A"/><text x="142" y="116" fill="#111418" fontSize="12" fontWeight="700">Maya</text>
     </motion.g><path d="m256 131 10 38 9-13 16-4Z" fill="#B7F3D0" stroke="#111418" strokeWidth="2"/><rect x="275" y="164" width="53" height="24" rx="5" fill="#B7F3D0"/><text x="287" y="180" fill="#111418" fontSize="12" fontWeight="700">Leo</text></svg>
 }

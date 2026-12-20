@@ -48,9 +48,11 @@
 .preview-caption { display: flex; justify-content: space-between; gap: 8px; padding: 16px 4px 0; font: 600 10px/1.4 Consolas, monospace; letter-spacing: .08em; color: var(--muted); }
 .floating-note { position: absolute; right: -13px; top: 10%; transform: rotate(7deg); background: #C6F36A; color: #193B2B; padding: 9px 13px; border-radius: 4px; box-shadow: 0 5px 12px #11141824; font-size: 12px; font-weight: 750; pointer-events: none; }
 .floating-note span { display: block; font-size: 19px; line-height: 1; margin-bottom: 4px; }
-.motion-control { position: absolute; right: 14px; bottom: 8px; border: 1px solid #707981; border-radius: 6px; padding: 4px 7px; color: #E7FFF2; background: #193B2B; font-size: 11px; }
-.marquee { position: relative; background: #193B2B; color: #E7FFF2; overflow: hidden; border-block: 1px solid #707981; padding-bottom: 30px; }
+.marquee { position: relative; background: #193B2B; color: #E7FFF2; overflow: hidden; border-block: 1px solid #707981; }
 .marquee-track, .marquee-group { display: flex; width: max-content; }
+.marquee-track { animation: marquee-scroll 32s linear infinite; }
+.marquee:hover .marquee-track, .marquee:focus-within .marquee-track { animation-play-state: paused; }
+@keyframes marquee-scroll { to { transform: translateX(-50%); } }
 .marquee-group span { display: flex; align-items: center; gap: 30px; padding: 20px 30px; font-size: clamp(23px, 3vw, 44px); font-weight: 650; letter-spacing: -.06em; }
 .marquee-group i { color: #25C77A; font-style: normal; font-size: .7em; }
 .story-section { max-width: 1400px; margin: auto; padding: clamp(54px, 8vw, 120px) clamp(20px, 5vw, 84px) 0; scroll-margin-top: 20px; }
@@ -109,4 +111,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .landing-cta:hover { transform: none; }
+  .marquee-track { animation: none; }
 }

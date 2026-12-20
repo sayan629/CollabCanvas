@@ -18,6 +18,16 @@ test('landing preview and account UI', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
+test('marquee pauses on hover and resumes on exit', async ({ page }) => {
+  await page.goto('/')
+  const marquee = page.locator('.marquee')
+  const track = page.locator('.marquee-track')
+  await marquee.hover()
+  await expect(track).toHaveCSS('animation-play-state', 'paused')
+  await page.getByRole('heading', { name: 'Ideas in motion.' }).hover()
+  await expect(track).toHaveCSS('animation-play-state', 'running')
+})
+
 for (const width of [375, 768, 1440]) {
   test(`landing fits ${width}px with reduced motion`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
