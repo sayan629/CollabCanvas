@@ -28,6 +28,22 @@ test('marquee pauses on hover and resumes on exit', async ({ page }) => {
   await expect(track).toHaveCSS('animation-play-state', 'running')
 })
 
+test('account dialogs fit and reveal passwords', async ({ page }) => {
+  await page.setViewportSize({ width: 460, height: 570 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start creating' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  expect(await dialog.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true)
+  await dialog.getByRole('button', { name: 'Show password', exact: true }).click()
+  await expect(dialog.locator('[name="password"]')).toHaveAttribute('type', 'text')
+  await dialog.getByRole('button', { name: 'Show confirm password' }).click()
+  await expect(dialog.locator('[name="confirm"]')).toHaveAttribute('type', 'text')
+  await dialog.getByRole('button', { name: 'Already have an account? Log in' }).click()
+  await dialog.getByRole('button', { name: 'Show password', exact: true }).click()
+  await expect(dialog.locator('[name="password"]')).toHaveAttribute('type', 'text')
+})
+
 for (const width of [375, 768, 1440]) {
   test(`landing fits ${width}px with reduced motion`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })

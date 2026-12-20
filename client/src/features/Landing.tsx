@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react'
-import { ArrowDown, ArrowRight, ArrowUpRight, Layers3, MousePointer2, PenLine, RotateCcw, Square, Type, X } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUpRight, Eye, EyeOff, Layers3, MousePointer2, PenLine, RotateCcw, Square, Type, X } from 'lucide-react'
 import { ThemeToggle } from '../components/ui'
 
 export function Brand() {
@@ -79,6 +79,24 @@ function BoardPreview() {
   </div>
 }
 
+function PasswordField({ confirm = false, register = false }: { confirm?: boolean; register?: boolean }) {
+  const [visible, setVisible] = useState(false)
+  const id = useId()
+  const label = confirm ? 'Confirm password' : 'Password'
+  return <div className="password-group"><label htmlFor={id}>{label}</label><span className="password-field">
+    <input id={id} name={confirm ? 'confirm' : 'password'} type={visible ? 'text' : 'password'} minLength={8} required
+      autoComplete={register ? 'new-password' : 'current-password'}
+      onChange={confirm ? (event) => {
+        const password = event.currentTarget.form?.elements.namedItem('password') as HTMLInputElement | null
+        event.currentTarget.setCustomValidity(password?.value === event.currentTarget.value ? '' : 'Passwords must match')
+      } : undefined}/>
+    <button type="button" aria-label={`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`} aria-pressed={visible}
+      onClick={(event) => { event.preventDefault(); setVisible(!visible) }}>
+      {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
+    </button>
+  </span></div>
+}
+
 function AuthDialog({ mode, close, change }: { mode: 'login' | 'register'; close: () => void; change: (mode: 'login' | 'register') => void }) {
   const [done, setDone] = useState(false)
   const dialog = useRef<HTMLElement>(null)
@@ -102,6 +120,12 @@ function AuthDialog({ mode, close, change }: { mode: 'login' | 'register'; close
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
+    if (mode === 'register' && data.get('password') !== data.get('confirm')) {
+      const confirm = event.currentTarget.elements.namedItem('confirm') as HTMLInputElement
+      confirm.setCustomValidity('Passwords must match')
+      confirm.reportValidity()
+      return
+    }
     sessionStorage.setItem('collabcanvas-demo-user', String(data.get('email')))
     setDone(true)
   }
@@ -114,9 +138,8 @@ function AuthDialog({ mode, close, change }: { mode: 'login' | 'register'; close
       <form onSubmit={submit}>
         {mode === 'register' && <label>Name<input name="name" required autoFocus /></label>}
         <label>Email<input name="email" type="email" required autoFocus={mode === 'login'}/></label>
-        <label>Password<input name="password" type="password" minLength={8} required /></label>
-        {mode === 'register' && <label>Confirm password<input name="confirm" type="password" minLength={8} required
-          onChange={(event) => { const form = event.currentTarget.form; const password = form?.elements.namedItem('password') as HTMLInputElement | null; event.currentTarget.setCustomValidity(password?.value === event.currentTarget.value ? '' : 'Passwords must match') }} /></label>}
+        <PasswordField register={mode === 'register'} />
+        {mode === 'register' && <PasswordField confirm register />}
         {mode === 'login' && <label className="remember"><input type="checkbox" name="remember"/> Remember session</label>}
         <button className="landing-cta" type="submit">{mode === 'login' ? 'Log in' : 'Create account'} <ArrowRight size={18}/></button>
         <p className="demo-disclaimer">Local UI preview. No real account is created.</p>
