@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type PointerEvent } from 'react'
+import { useState, type PointerEvent } from 'react'
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react'
-import { ArrowDown, ArrowRight, ArrowUpRight, Eye, EyeOff, Layers3, MousePointer2, PenLine, RotateCcw, Square, Type, X } from 'lucide-react'
+import { ArrowDown, ArrowUpRight, Layers3, Menu, MousePointer2, PenLine, RotateCcw, Square, Type } from 'lucide-react'
 import { ThemeToggle } from '../components/ui'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { AuthDialog } from './AuthDialog'
+import { useAuth } from '../store/auth'
 
 export function Brand() {
   return <span className="landing-brand"><span className="landing-mark" aria-hidden="true">
@@ -74,89 +77,35 @@ function BoardPreview() {
         <button aria-label="Reset preview" title="Reset preview" onClick={() => { setNotes([]); setStrokes([]); setSelected(false); setTool('Select') }}><RotateCcw size={16}/></button>
       </div>
     </div>
-    <div className="floating-note" aria-hidden="true"><span>✳</span> Team idea</div>
-    <div className="preview-caption"><span>01 / INTERACTIVE CANVAS</span><span>Try a tool ↗</span></div>
+    <div className="floating-note" aria-hidden="true"><span>âœ³</span> Team idea</div>
+    <div className="preview-caption"><span>01 / INTERACTIVE CANVAS</span><span>Try a tool â†—</span></div>
   </div>
 }
 
-function PasswordField({ confirm = false, register = false }: { confirm?: boolean; register?: boolean }) {
-  const [visible, setVisible] = useState(false)
-  const id = useId()
-  const label = confirm ? 'Confirm password' : 'Password'
-  return <div className="password-group"><label htmlFor={id}>{label}</label><span className="password-field">
-    <input id={id} name={confirm ? 'confirm' : 'password'} type={visible ? 'text' : 'password'} minLength={8} required
-      autoComplete={register ? 'new-password' : 'current-password'}
-      onChange={confirm ? (event) => {
-        const password = event.currentTarget.form?.elements.namedItem('password') as HTMLInputElement | null
-        event.currentTarget.setCustomValidity(password?.value === event.currentTarget.value ? '' : 'Passwords must match')
-      } : undefined}/>
-    <button type="button" aria-label={`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`} aria-pressed={visible}
-      onClick={(event) => { event.preventDefault(); setVisible(!visible) }}>
-      {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
-    </button>
-  </span></div>
-}
-
-function AuthDialog({ mode, close, change }: { mode: 'login' | 'register'; close: () => void; change: (mode: 'login' | 'register') => void }) {
-  const [done, setDone] = useState(false)
-  const dialog = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    const focusable = () => Array.from(element?.querySelectorAll<HTMLElement>('button, input, a[href]') ?? [])
-    if (!element?.contains(document.activeElement)) focusable()[0]?.focus()
-    function handleKey(event: KeyboardEvent) {
-      if (event.key !== 'Tab') return
-      const items = focusable()
-      const first = items[0], last = items[items.length - 1]
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
-    }
-    document.addEventListener('keydown', handleKey)
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.removeEventListener('keydown', handleKey); document.body.style.overflow = overflow; previous?.focus() }
-  }, [])
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    if (mode === 'register' && data.get('password') !== data.get('confirm')) {
-      const confirm = event.currentTarget.elements.namedItem('confirm') as HTMLInputElement
-      confirm.setCustomValidity('Passwords must match')
-      confirm.reportValidity()
-      return
-    }
-    sessionStorage.setItem('collabcanvas-demo-user', String(data.get('email')))
-    setDone(true)
-  }
-  return <div className="dialog-backdrop" onClick={close}><section ref={dialog} className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title" onClick={(event) => event.stopPropagation()}
-    onKeyDown={(event) => { if (event.key === 'Escape') close() }}>
-    <button className="dialog-close" aria-label="Close dialog" onClick={close}><X size={20}/></button>
-    <div className="landing-kicker">COLLABCANVAS / PREVIEW</div>
-    <h2 id="auth-title">{done ? 'You’re in.' : mode === 'login' ? 'Welcome back.' : 'Start creating.'}</h2>
-    {done ? <><p>Your demo session is ready. The full workspace is coming in a later phase.</p><button className="landing-cta" onClick={close}>Back to landing <ArrowRight size={18}/></button></> :
-      <form onSubmit={submit}>
-        {mode === 'register' && <label>Name<input name="name" required autoFocus /></label>}
-        <label>Email<input name="email" type="email" required autoFocus={mode === 'login'}/></label>
-        <PasswordField register={mode === 'register'} />
-        {mode === 'register' && <PasswordField confirm register />}
-        {mode === 'login' && <label className="remember"><input type="checkbox" name="remember"/> Remember session</label>}
-        <button className="landing-cta" type="submit">{mode === 'login' ? 'Log in' : 'Create account'} <ArrowRight size={18}/></button>
-        <p className="demo-disclaimer">Local UI preview. No real account is created.</p>
-        <button type="button" className="text-link" onClick={() => change(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Already have an account? Log in'}</button>
-      </form>}
-  </section></div>
-}
-
 export function Landing() {
-  const [auth, setAuth] = useState<'login' | 'register' | null>(null)
+  const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const user = useAuth(s => s.user)
+  const requested = params.get('auth')
+  const auth = requested === 'login' || requested === 'register' ? requested : null
+  function setAuth(mode: 'login' | 'register' | null) {
+    setParams(mode ? { auth: mode } : {}, { replace: true })
+  }
   const reduced = useReducedMotion()
   const { scrollYProgress } = useScroll()
   const drift = useTransform(scrollYProgress, [0, .5], [0, 35])
   return <div className="landing">
     <header className="landing-nav"><a href="/" aria-label="CollabCanvas home"><Brand /></a>
       <nav aria-label="Main navigation"><a href="#features">Features</a><a href="#how-it-works">How it works</a></nav>
-      <div className="nav-actions"><ThemeToggle/><button className="nav-login" onClick={() => setAuth('login')}>Log in</button><button className="landing-cta small" onClick={() => setAuth('register')}>Get started <ArrowUpRight size={16}/></button></div>
+      <div className="nav-actions"><ThemeToggle/>{user ? <button className="landing-cta small" onClick={() => navigate('/dashboard')}>My preview <ArrowUpRight size={16}/></button> :
+        <><button className="nav-login" onClick={() => setAuth('login')}>Log in</button><button className="landing-cta small" onClick={() => setAuth('register')}>Get started <ArrowUpRight size={16}/></button></>}
+        <details className="mobile-menu"><summary aria-label="Open navigation"><Menu size={19}/></summary>
+          <div onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}>
+            <a href="#features">Features</a><a href="#how-it-works">How it works</a>
+            {!user && <button onClick={() => setAuth('login')}>Log in</button>}
+          </div>
+        </details>
+      </div>
     </header>
     <main>
       <section className="landing-hero">
@@ -171,7 +120,7 @@ export function Landing() {
         <div className="hero-preview"><motion.div style={{ y: reduced ? 0 : drift }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .65, delay: .12 }}><BoardPreview /></motion.div></div>
       </section>
       <div className="marquee" tabIndex={0} aria-label="Brainstorm, sketch, map, plan, create"><div className="marquee-track">
-        {[0, 1].map((n) => <div className="marquee-group" key={n} aria-hidden={n === 1}>{['Brainstorm', 'Sketch', 'Map', 'Plan', 'Create'].map((word) => <span key={word}>{word}<i>✳</i></span>)}</div>)}
+        {[0, 1].map((n) => <div className="marquee-group" key={n} aria-hidden={n === 1}>{['Brainstorm', 'Sketch', 'Map', 'Plan', 'Create'].map((word) => <span key={word}>{word}<i>âœ³</i></span>)}</div>)}
       </div></div>
       <RevealSection id="features">
         <div className="story-heading"><div className="landing-kicker">01 / THE WORKSPACE</div><h2>From first thought<br/>to shared direction.</h2><p>Give every idea a place to grow with tools designed for visual collaboration.</p></div>
@@ -190,8 +139,9 @@ export function Landing() {
       </RevealSection>
       <RevealSection id="get-started"><div className="final-cta"><div><div className="landing-kicker">YOUR NEXT SESSION</div><h2>Bring ideas to life.</h2></div><button className="landing-cta" onClick={() => setAuth('register')}>Get started <ArrowUpRight size={19}/></button></div></RevealSection>
     </main>
-    <footer className="landing-footer"><div><Brand/><p>Visual collaboration for curious teams.</p></div><nav aria-label="Footer navigation"><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="/design-system">Design system</a></nav><span>© CollabCanvas</span></footer>
-    {auth && <AuthDialog key={auth} mode={auth} close={() => setAuth(null)} change={setAuth}/>}
+    <footer className="landing-footer"><div><Brand/><p>Visual collaboration for curious teams.</p></div><nav aria-label="Footer navigation"><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="/design-system">Design system</a></nav><span>Â© CollabCanvas</span></footer>
+    {auth && !user && <AuthDialog key={auth} mode={auth} close={() => setAuth(null)} change={setAuth}
+      success={() => navigate('/dashboard', { replace: true })}/>}
   </div>
 }
 

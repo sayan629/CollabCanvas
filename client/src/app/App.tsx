@@ -6,6 +6,7 @@ import { Badge, Button, Card, Input, ThemeToggle, Tooltip } from '../components/
 import { enter } from '../components/motion'
 import { useTheme } from '../store/theme'
 import { Landing } from '../features/Landing'
+import { AccountPreview, AuthEntry } from '../features/AccountPreview'
 import '../landing.css'
 
 const colors = [
@@ -75,5 +76,9 @@ function Showcase() {
 export function App() {
   const theme = useTheme((state) => state.theme)
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
-  return <Routes><Route path="/" element={<Landing />} /><Route path="/design-system" element={<Showcase />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>
+  return <Routes><Route path="/" element={<Landing />} />
+    <Route path="/login" element={<AuthEntry mode="login" />} />
+    <Route path="/register" element={<AuthEntry mode="register" />} />
+    <Route path="/dashboard" element={<AccountPreview />} />
+    <Route path="/design-system" element={<Showcase />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>
 }

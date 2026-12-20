@@ -1,0 +1,125 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
+import { ArrowRight, Eye, EyeOff, X } from 'lucide-react'
+import { authService } from '../services/auth'
+import { useAuth } from '../store/auth'
+
+type Mode = 'login' | 'register'
+type Errors = Partial<Record<'name' | 'email' | 'password' | 'confirm' | 'form', string>>
+
+function PasswordField({ confirm = false, register = false, error }: { confirm?: boolean; register?: boolean; error?: string }) {
+  const [visible, setVisible] = useState(false)
+  const id = useId()
+  const label = confirm ? 'Confirm password' : 'Password'
+  return <div className="password-group"><label htmlFor={id}>{label}</label><span className="password-field">
+    <input id={id} name={confirm ? 'confirm' : 'password'} type={visible ? 'text' : 'password'} required
+      autoComplete={register ? 'new-password' : 'current-password'} aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined}/>
+    <button type="button" aria-label={`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`} aria-pressed={visible} onClick={() => setVisible(!visible)}>
+      {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
+    </button>
+  </span>{error && <span className="field-error" id={id + '-error'}>{error}</span>}</div>
+}
+
+export function AuthDialog({ mode, close, change, success }: { mode: Mode; close: () => void; change: (mode: Mode) => void; success: () => void }) {
+  const [errors, setErrors] = useState<Errors>({})
+  const [loading, setLoading] = useState(false)
+  const busy = useRef(false)
+  const mounted = useRef(true)
+  const dialog = useRef<HTMLElement>(null)
+  const reduced = useReducedMotion()
+  const setUser = useAuth(s => s.setUser)
+  useEffect(() => {
+    mounted.current = true
+    const previous = document.activeElement as HTMLElement | null
+    const element = dialog.current
+    const focusable = () => Array.from(element?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href]') ?? [])
+    if (!element?.contains(document.activeElement)) element?.querySelector('input')?.focus()
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !busy.current) { close(); return }
+      if (event.key !== 'Tab') return
+      const items = focusable()
+      if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items.at(-1)?.focus() }
+      else if (!event.shiftKey && document.activeElement === items.at(-1)) { event.preventDefault(); items[0]?.focus() }
+    }
+    document.addEventListener('keydown', handleKey)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      mounted.current = false
+      document.removeEventListener('keydown', handleKey)
+      document.body.style.overflow = overflow
+      previous?.focus()
+    }
+  }, [close])
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy.current) return
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const name = String(data.get('name') ?? '').trim()
+    const email = String(data.get('email') ?? '').trim()
+    const password = String(data.get('password') ?? '')
+    const next: Errors = {}
+    if (mode === 'register' && !name) next.name = 'Enter your name.'
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) next.email = 'Enter a valid email address.'
+    if (!password) next.password = 'Enter your password.'
+    else if (mode === 'register' && (password.length < 8 || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password))) {
+      next.password = 'Use at least 8 characters, including a letter and a number.'
+    }
+    if (mode === 'register' && password !== data.get('confirm')) next.confirm = 'Passwords must match.'
+    setErrors(next)
+    if (Object.keys(next).length) {
+      const field = Object.keys(next)[0]
+      ;(form.elements.namedItem(field) as HTMLInputElement | null)?.focus()
+      return
+    }
+    busy.current = true
+    setLoading(true)
+    try {
+      const user = mode === 'register'
+        ? await authService.register({ name, email, password })
+        : await authService.login({ email, password }, data.has('remember'))
+      setUser(user)
+      success()
+    } catch (error) {
+      if (mounted.current) setErrors({ form: error instanceof Error ? error.message : 'Local preview storage is unavailable.' })
+    } finally {
+      busy.current = false
+      if (mounted.current) setLoading(false)
+    }
+  }
+  function clearErrors(event: React.FormEvent<HTMLFormElement>) {
+    const field = (event.target as HTMLInputElement).name
+    if (!field) return
+    setErrors(previous => {
+      const next = { ...previous }
+      if (field === 'name' || field === 'email' || field === 'password' || field === 'confirm') delete next[field]
+      delete next.form
+      return next
+    })
+  }
+  return <div className="dialog-backdrop" onClick={() => { if (!busy.current) close() }}>
+    <motion.section ref={dialog} className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title"
+      initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}
+      onClick={event => event.stopPropagation()}>
+      <button className="dialog-close" aria-label="Close dialog" disabled={loading} onClick={close}><X size={20}/></button>
+      <div className="landing-kicker">COLLABCANVAS / PREVIEW</div>
+      <h2 id="auth-title">{mode === 'login' ? 'Welcome back.' : 'Start creating.'}</h2>
+      <form noValidate onSubmit={submit} onChange={clearErrors} aria-busy={loading}>
+        {mode === 'register' && <div className="password-group"><label htmlFor="auth-name">Name</label>
+          <input id="auth-name" name="name" autoComplete="name" required autoFocus aria-invalid={!!errors.name} aria-describedby={errors.name ? 'name-error' : undefined}/>
+          {errors.name && <span className="field-error" id="name-error">{errors.name}</span>}</div>}
+        <div className="password-group"><label htmlFor="auth-email">Email</label>
+          <input id="auth-email" name="email" type="email" autoComplete="email" required autoFocus={mode === 'login'} aria-invalid={!!errors.email} aria-describedby={errors.email ? 'email-error' : undefined}/>
+          {errors.email && <span className="field-error" id="email-error">{errors.email}</span>}</div>
+        <PasswordField register={mode === 'register'} error={errors.password}/>
+        {mode === 'register' && <PasswordField confirm register error={errors.confirm}/>}
+        {mode === 'login' && <label className="remember"><input type="checkbox" name="remember"/> Remember session</label>}
+        {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
+        <button className="landing-cta" type="submit" disabled={loading}>{loading ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create account'} <ArrowRight size={18}/></button>
+        <p className="demo-disclaimer">Local preview only. Accounts are stored in this browser.</p>
+        <button type="button" className="text-link" disabled={loading} onClick={() => change(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Already have an account? Log in'}</button>
+      </form>
+    </motion.section>
+  </div>
+}

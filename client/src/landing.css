@@ -9,6 +9,11 @@
 .landing-nav nav a, .nav-login, .explore-link { font-size: 14px; font-weight: 650; }
 .landing-nav nav a:hover, .landing-footer a:hover, .explore-link:hover { text-decoration: underline; text-underline-offset: 5px; }
 .nav-login, .text-link { border: 0; background: none; color: var(--text); font-weight: 650; }
+.mobile-menu { display: none; position: relative; }
+.mobile-menu summary { list-style: none; cursor: pointer; padding: 7px; border: 1px solid var(--border); border-radius: 8px; }
+.mobile-menu summary::-webkit-details-marker { display: none; }
+.mobile-menu > div { position: absolute; right: 0; top: calc(100% + 8px); min-width: 145px; display: grid; gap: 4px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 20px #11141820; }
+.mobile-menu > div > * { padding: 7px; text-align: left; font-size: 14px; }
 .landing-cta { justify-content: center; gap: 14px; border: 1px solid transparent; border-radius: 100px; padding: 16px 24px; background: #25C77A; color: #111418; font-weight: 750; font-size: 15px; transition: transform .18s ease, background .18s ease; }
 .landing-cta:hover { background: #B7F3D0; transform: translateY(-2px); }
 .landing-cta.small { padding: 11px 17px; font-size: 13px; }
@@ -102,7 +107,15 @@
 }
 .auth-dialog .remember { display: flex; align-items: center; }
 .demo-disclaimer { color: var(--muted); font-size: 12px; }
+.field-error { color: #a32936; font-size: 12px; font-weight: 600; line-height: 1.35; }
+[data-theme="dark"] .field-error { color: #ff9ba5; }
+.auth-dialog input[aria-invalid="true"] { border-color: #d94c56; }
+.account-preview { min-height: 100vh; }
+.account-content { max-width: 1000px; padding: clamp(40px, 8vw, 120px) clamp(20px, 5vw, 84px); margin: auto; }
+.account-content h1 { font-size: clamp(40px, 6vw, 80px); letter-spacing: -.065em; line-height: 1.05; font-weight: 750; margin: 16px 0; overflow-wrap: anywhere; }
+.account-content p { color: var(--muted); line-height: 1.6; margin-bottom: 24px; }
 @media (max-width: 900px) {
+  .mobile-menu { display: block; }
   .floating-note { display: none; }
   .landing-hero { grid-template-columns: 1fr 1fr; gap: 20px; }
   .hero-copy h1 { font-size: clamp(58px, 9vw, 90px); }
