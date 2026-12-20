@@ -5,6 +5,8 @@ import { ArrowUpRight, Check, Layers3, Palette, Type, MousePointer2, Sparkles } 
 import { Badge, Button, Card, Input, ThemeToggle, Tooltip } from '../components/ui'
 import { enter } from '../components/motion'
 import { useTheme } from '../store/theme'
+import { Landing } from '../features/Landing'
+import '../landing.css'
 
 const colors = [
   ['Fresh Mist', '--mist', '#B7F3D0'], ['ICE Mint', '--paper', '#E7FFF2'], ['Carbon Black', '--ink', '#111418'],
@@ -73,5 +75,5 @@ function Showcase() {
 export function App() {
   const theme = useTheme((state) => state.theme)
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
-  return <Routes><Route path="/" element={<Showcase />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>
+  return <Routes><Route path="/" element={<Landing />} /><Route path="/design-system" element={<Showcase />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>
 }

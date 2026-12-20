@@ -1,0 +1,31 @@
+import { test, expect } from '@playwright/test'
+
+test('landing preview and account UI', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Ideas in motion.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Note', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Note', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('img', { name: /Interactive sample whiteboard/ }).click()
+  await page.getByRole('button', { name: 'Reset preview' }).click()
+  await page.getByRole('button', { name: 'Start creating' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: /Switch to/ }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  expect(errors).toEqual([])
+})
+
+for (const width of [375, 768, 1440]) {
+  test(`landing fits ${width}px with reduced motion`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Ideas in motion.' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByRole('link', { name: 'How it works' }).last().click()
+    await expect(page.getByRole('heading', { name: 'Make space for ideas.' })).toBeVisible()
+  })
+}
