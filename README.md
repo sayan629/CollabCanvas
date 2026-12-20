@@ -23,7 +23,3 @@ npm run build
 ```
 
 Browser tests use Microsoft Edge.
-
-## Planning
-
-See [PRD](PRD.md) and [Implementation Plan](IMPLEMENTATION_PLAN.md).
