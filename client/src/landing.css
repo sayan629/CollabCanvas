@@ -84,6 +84,8 @@
 .landing-footer .landing-brand { color: var(--text); }
 .landing-footer p { margin-top: 8px; }
 .landing-footer nav { display: flex; flex-wrap: wrap; gap: 18px; }
+.footer-action { display: inline-flex; align-items: center; gap: 6px; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 20px; padding: 8px 12px; font-weight: 700; }
+.footer-action:hover { border-color: #25C77A; }
 .dialog-backdrop { position: fixed; inset: 0; z-index: 10; background: #11141899; display: grid; place-items: center; padding: 16px; }
 .auth-dialog { position: relative; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 18px; padding: 26px; width: min(100%, 420px); max-height: calc(100dvh - 24px); overflow-y: auto; scrollbar-width: none; }
 .auth-dialog::-webkit-scrollbar { display: none; }

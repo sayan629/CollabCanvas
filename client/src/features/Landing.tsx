@@ -77,7 +77,7 @@ function BoardPreview() {
       </div>
     </div>
     <div className="floating-note" aria-hidden="true"><span>✳</span> Team idea</div>
-    <div className="preview-caption"><span>01 / INTERACTIVE CANVAS</span><span>Try a tool â†—</span></div>
+    <div className="preview-caption"><span>INTERACTIVE CANVAS</span><span>Choose Pen to draw or Note to add an idea</span></div>
   </div>
 }
 
@@ -139,7 +139,7 @@ export function Landing() {
       </RevealSection>
       <RevealSection id="get-started"><div className="final-cta"><div><div className="landing-kicker">YOUR NEXT SESSION</div><h2>Bring ideas to life.</h2></div><button className="landing-cta" onClick={() => setAuth('register')}>{user ? 'Open workspace' : 'Get started'} <ArrowUpRight size={19}/></button></div></RevealSection>
     </main>
-    <footer className="landing-footer"><div><Brand/><p>Visual collaboration for curious teams.</p></div><nav aria-label="Footer navigation"><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="/design-system">Design system</a></nav><span>Â© CollabCanvas</span></footer>
+    <footer className="landing-footer"><div><Brand/><p>Visual collaboration for curious teams.</p></div><nav aria-label="Footer navigation"><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="/design-system">Design system</a></nav><button className="footer-action" onClick={() => setAuth('register')}>{user ? 'Open workspace' : 'Create your first board'} <ArrowUpRight size={15}/></button></footer>
     {auth && !user && <AuthDialog key={auth} mode={auth} close={() => setAuth(null)} change={setAuth}
       success={() => {
         const destination = params.get('returnTo')
