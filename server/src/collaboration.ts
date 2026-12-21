@@ -204,6 +204,18 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
         return { boardId }
       })
     })
+    listen('board:terminate', async payload => {
+      const { boardId } = board.parse(payload)
+      requireJoined(boardId)
+      return withBoardLock(boardId, async () => {
+        requireJoined(boardId)
+        const info = await boardService.get(boardId, identity.id)
+        if (info.role !== 'owner') throw new ApiError(403, 'FORBIDDEN', 'Only the creator can end this session.')
+        broadcast(boardId, 'board:terminated', { boardId })
+        for (const socketId of [...(rooms.get(boardId)?.keys() ?? [])]) removeConnection(boardId, socketId, 'session-ended')
+        return { boardId }
+      })
+    })
     listen('cursor:move', async payload => {
       const data = cursor.parse(payload)
       requireJoined(data.boardId)

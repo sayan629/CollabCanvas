@@ -81,7 +81,7 @@ export class BoardConnection {
   private batches = new Map<string, { revision: number; count: number; operations: Map<number, Operation> }>()
   constructor(private boardId: string, private userId: string,
     private onDocument: (doc: Document, initial: boolean) => void,
-    private onRole: (role: BoardRole) => void, private onRevoked: () => void, private onMetadataChanged: () => void) {
+    private onRole: (role: BoardRole) => void, private onRevoked: () => void, private onMetadataChanged: () => void, private onEnded: () => void) {
     this.key = 'collabcanvas-pending:' + userId + ':' + boardId
     try {
       const stored: unknown = JSON.parse(sessionStorage.getItem(this.key) ?? '[]')
@@ -114,6 +114,10 @@ export class BoardConnection {
     })
     for (const event of ['element:created', 'element:updated', 'element:deleted'])
       this.socket.on(event, (payload: MutationEvent) => this.receive(payload))
+    this.socket.on('board:terminated', (p: { boardId: string }) => {
+      if (p.boardId !== boardId) return
+      this.joined = false; this.stopped = true; this.socket.disconnect(); this.onEnded()
+    })
     this.socket.on('board:sync:required', (p: { boardId: string; reason: string }) => {
       if (p.boardId !== boardId) return
       if (p.reason === 'access-revoked') { this.revoke(); return }
@@ -247,6 +251,7 @@ export class BoardConnection {
     } finally { this.running = false }
   }
   document() { return this.visible }
+  terminate() { return this.emit('board:terminate', { boardId: this.boardId }) }
   canApplyRecovery() { return !this.invalidRecovery && this.role !== 'viewer' }
   enqueue(doc: Document, before = this.visible) {
     if (!this.initialized || this.conflict || this.role === 'viewer' || this.state === 'revoked') return false

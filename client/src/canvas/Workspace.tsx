@@ -19,7 +19,7 @@ import { render } from './render'
 import { legacyFixtures } from '../services/api'
 import { deleteImage, readImage, uploadImage } from '../services/images'
 import { BoardConnection, normalizeDocument } from './boardConnection'
-import { LiveCollaborationControls, LiveCursors, LiveStatus } from './liveCollaborationUI'
+import { EndCanvasSession, LiveCollaborationControls, LiveCursors, LiveStatus } from './liveCollaborationUI'
 import './workspace.css'
 
 const tools: { id: Tool; label: string; icon?: typeof Pen }[] = [
@@ -49,15 +49,16 @@ export function Workspace() {
   }, [id, user, attempt])
   const role = useCallback((next: Board['role']) => setBoard(b => b ? { ...b, role: next } : b), [])
   const revoked = useCallback(() => navigate('/dashboard', { replace: true, state: { notice: 'Board access was revoked.' } }), [navigate])
+  const ended = useCallback(() => navigate('/dashboard', { replace: true, state: { notice: 'The creator ended the canvas session.' } }), [navigate])
   const refreshBoard = useCallback(() => {
     void boardRepository.getBoardById(user, id).then(b => { if (b) setBoard(b) }).catch(() => {})
   }, [user, id])
   if (error) return <main className="workspace-missing"><Link to="/dashboard">← Back to workspace</Link><h1>Board unavailable</h1><p role="alert">{error}</p><button onClick={() => { setError(''); setAttempt(a => a + 1) }}>Retry</button></main>
   if (!board) return <p role="status">Loading board…</p>
-  return <CanvasWorkspace key={id} board={board} onRole={role} onRevoked={revoked} onMetadataChanged={refreshBoard}/>
+  return <CanvasWorkspace key={id} board={board} onRole={role} onRevoked={revoked} onMetadataChanged={refreshBoard} onEnded={ended}/>
 }
 
-function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { board: Board; onRole: (role: Board['role']) => void; onRevoked: () => void; onMetadataChanged: () => void }) {
+function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged, onEnded }: { board: Board; onRole: (role: Board['role']) => void; onRevoked: () => void; onMetadataChanged: () => void; onEnded: () => void }) {
   const { id = '' } = useParams()
   const user = useAuth(s => s.user)!
   const theme = useTheme(s => s.theme)
@@ -128,11 +129,11 @@ function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { boar
       if (drag.current) { deferred.current = document; return }
       setHistory(h => initialLoad ? createHistory(document) : applyRemote(h, document))
       setReady(true); setSavedDocument(document)
-    }, onRole, onRevoked, onMetadataChanged)
+    }, onRole, onRevoked, onMetadataChanged, onEnded)
     connectionRef.current = session; setConnection(session); session.start()
     const unsubscribe = session.subscribe(() => setNetworkState(session.snapshot()))
     return () => { unsubscribe(); session.stop(); connectionRef.current = null }
-  }, [id, user.id, onRole, onRevoked, onMetadataChanged])
+  }, [id, user.id, onRole, onRevoked, onMetadataChanged, onEnded])
   useEffect(() => {
     if (!legacyFixtures) return
     let active = true
@@ -395,6 +396,7 @@ function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { boar
       <span className="workspace-status" role="status">{loadError || (connection ? <LiveStatus connection={connection}/> : visibleSaveStatus)}</span><span className="role-label">{board.role}</span>
       {collaboration && <CollaborationControls adapter={collaboration} board={board} onRemoteEdit={simulateRemoteEdit}/>}
       {connection && <LiveCollaborationControls connection={connection} board={board}/>}
+      {connection && board.role === 'owner' && <EndCanvasSession connection={connection}/>}
       {editable && <button onClick={() => setInsertingImage(true)} disabled={!ready || !!loadError} aria-label="Insert image"><ImagePlus size={18}/></button>}
       <button onClick={() => travel('undo')} disabled={!editable || !ready || !!loadError || !history.past.length} aria-label="Undo"><Undo2 size={18}/></button>
       <button onClick={() => travel('redo')} disabled={!editable || !ready || !!loadError || !history.future.length} aria-label="Redo"><Redo2 size={18}/></button>

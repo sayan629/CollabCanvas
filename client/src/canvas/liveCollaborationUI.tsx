@@ -1,12 +1,46 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { Share2, X } from 'lucide-react'
+import { LogOut, Share2, X } from 'lucide-react'
 import { api, json } from '../services/api'
 import { boardRepository, boardApiPath } from '../features/boards/repository'
 import type { Board } from '../features/boards/types'
 import { useAuth } from '../store/auth'
 import type { BoardConnection } from './boardConnection'
 import type { Viewport } from './model'
+
+export function EndCanvasSession({ connection }: { connection: BoardConnection }) {
+  const status = useSyncExternalStore(connection.subscribe, connection.snapshot)
+  const [deadline, setDeadline] = useState<number | null>(null)
+  const [seconds, setSeconds] = useState(30)
+  const [error, setError] = useState('')
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
+  useEffect(() => {
+    if (!deadline || !dialog) return
+    dialog.showModal()
+    const timer = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      setSeconds(remaining)
+      if (!remaining) setDeadline(null)
+    }, 250)
+    return () => { window.clearInterval(timer); if (dialog.open) dialog.close() }
+  }, [deadline, dialog])
+  return <>
+    <button aria-label="End canvas session" title="End canvas session" disabled={status !== 'connected'}
+      onClick={() => { setError(''); setSeconds(30); setDeadline(Date.now() + 30000) }}><LogOut size={18}/></button>
+    {deadline && <dialog ref={setDialog} className="collaboration-dialog" aria-label="End canvas session"
+      onCancel={event => { event.preventDefault(); setDeadline(null) }}>
+      <div className="collab-dialog-title"><div><small>CANVAS SESSION</small><h2>End this session?</h2></div></div>
+      <p>Everyone currently on this canvas will return to their workspace. The board and its contents will be kept.</p>
+      <p>Confirmation expires in {seconds} seconds.</p>
+      {error && <p role="alert">{error}</p>}
+      <button autoFocus onClick={() => setDeadline(null)}>Cancel</button>{' '}
+      <button onClick={() => {
+        if (Date.now() >= deadline) { setDeadline(null); return }
+        void connection.terminate().catch(() => setError('Could not end the session. Try again.'))
+      }}>End session</button>
+    </dialog>}
+  </>
+}
 
 export function LiveStatus({ connection }: { connection: BoardConnection }) {
   const state = useSyncExternalStore(connection.subscribe, connection.snapshot)
