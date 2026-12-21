@@ -72,6 +72,37 @@
 .board-art-button:hover .sheet-front { transform: rotate(0deg) translateY(-3%); }
 .sheet-front { transition: transform .2s ease; }
 @media (prefers-reduced-motion: reduce) { .sheet-front { transition: none; } }
+.board-art-button .sheet-front .writing-animation { position: absolute; left: 7%; bottom: 5%; width: 86%; height: 38%; overflow: visible; filter: drop-shadow(0 3px 4px #11141844); }
+.writing-animation .handwriting { stroke-dasharray: 1; stroke-dashoffset: 1; animation: write-ink 8s ease-in-out infinite; }
+.writing-animation .ink-two { animation-name: write-ink-two; }
+.writing-animation .ink-three { animation-name: write-ink-three; }
+.writing-animation .erase-mask { transform: translateX(-200px); animation: erase-ink 8s linear infinite; }
+.writing-animation .writing-pen { opacity: 0; animation: writing-pen 8s linear infinite; }
+.writing-animation .writing-eraser { opacity: 0; animation: writing-eraser 8s linear infinite; }
+@keyframes write-ink { 0%, 5% { stroke-dashoffset: 1; } 25%, 100% { stroke-dashoffset: 0; } }
+@keyframes write-ink-two { 0%, 25% { stroke-dashoffset: 1; } 43%, 100% { stroke-dashoffset: 0; } }
+@keyframes write-ink-three { 0%, 43% { stroke-dashoffset: 1; } 55%, 100% { stroke-dashoffset: 0; } }
+@keyframes erase-ink { 0%, 62% { transform: translateX(-200px); } 85%, 94% { transform: translateX(0); } 100% { transform: translateX(-200px); } }
+@keyframes writing-pen {
+  0%, 4% { opacity: 0; transform: translate(14px, 38px); }
+  5% { opacity: 1; transform: translate(14px, 38px); }
+  25% { opacity: 1; transform: translate(90px, 31px); }
+  43% { opacity: 1; transform: translate(168px, 31px); }
+  45% { opacity: 1; transform: translate(17px, 49px); }
+  55% { opacity: 1; transform: translate(171px, 47px); }
+  58%, 100% { opacity: 0; }
+}
+@keyframes writing-eraser {
+  0%, 61% { opacity: 0; transform: translate(10px, 36px); }
+  63% { opacity: 1; transform: translate(10px, 36px); }
+  85% { opacity: 1; transform: translate(190px, 36px); }
+  89%, 100% { opacity: 0; transform: translate(190px, 36px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .writing-animation * { animation: none !important; }
+  .writing-animation .handwriting { stroke-dashoffset: 0; }
+  .writing-animation .erase-mask { transform: translateX(-200px); }
+}
 .board-art-button svg { aspect-ratio: 2; }
 .favorite-button { position: absolute; top: 9px; right: 9px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #E7FFF2; color: #111418; border: 1px solid #70798166; }
 .favorite-button[aria-pressed="true"] { background: #25C77A; }
