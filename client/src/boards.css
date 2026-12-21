@@ -103,6 +103,37 @@
   .writing-animation .handwriting { stroke-dashoffset: 0; }
   .writing-animation .erase-mask { transform: translateX(-200px); }
 }
+.writing-animation .handwriting { animation: frame-write 7s linear infinite; }
+.writing-animation .erase-mask { animation: frame-erase 7s linear infinite; }
+.writing-animation .writing-pen { animation: frame-pen 7s linear infinite; }
+.writing-animation .writing-eraser { animation: frame-eraser 7s linear infinite; }
+@keyframes frame-write { 0% { stroke-dashoffset: 1; } 72%, 100% { stroke-dashoffset: 0; } }
+@keyframes frame-erase { 0%, 22% { transform: translateX(-200px); } 96%, 100% { transform: translateX(0); } }
+@keyframes frame-pen {
+  0% { opacity: 1; transform: translate(14px, 40px); }
+  72% { opacity: 1; transform: translate(178px, 32px); }
+  75%, 100% { opacity: 0; transform: translate(178px, 32px); }
+}
+@keyframes frame-eraser {
+  0%, 20% { opacity: 0; transform: translate(8px, 36px); }
+  23% { opacity: 1; transform: translate(12px, 36px); }
+  96% { opacity: 1; transform: translate(190px, 36px); }
+  100% { opacity: 0; transform: translate(190px, 36px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-cover .writing-animation .handwriting { animation: none; stroke-dashoffset: 0; }
+  .board-cover .writing-animation .erase-mask { animation: none; transform: translateX(-200px); }
+  .board-cover .writing-animation .writing-pen, .board-cover .writing-animation .writing-eraser { animation: none; opacity: 0; }
+}
+.board-cover, .board-cover.cover-carbon, .board-cover.cover-paper { background: #E7FFF2; color: #111418; }
+.board-cover .cover-copy { position: absolute; top: 7%; left: 5%; width: 75%; padding: 0; gap: 3px; z-index: 2; }
+.board-cover .cover-copy strong { font-size: clamp(15px, 2.3vw, 34px); }
+.board-cover .cover-kicker, .board-cover .cover-detail { color: #2D493B; }
+.cover-canvas { position: absolute; inset: 0; opacity: .13; overflow: hidden; pointer-events: none; }
+.board-art-button .cover-canvas svg { width: 100%; height: 100%; aspect-ratio: auto; }
+.board-art-button .board-cover > .writing-animation { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; overflow: hidden; filter: none; pointer-events: none; }
+.board-cover > .writing-animation > rect { fill: transparent; stroke: none; }
+.board-cover > .cover-pattern { color: #2D493B; opacity: .13; }
 .board-art-button svg { aspect-ratio: 2; }
 .favorite-button { position: absolute; top: 9px; right: 9px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #E7FFF2; color: #111418; border: 1px solid #70798166; }
 .favorite-button[aria-pressed="true"] { background: #25C77A; }
