@@ -8,8 +8,7 @@ import { useAuth } from '../store/auth'
 
 export function Brand() {
   return <span className="landing-brand"><span className="landing-mark" aria-hidden="true">
-    <svg viewBox="0 0 40 40" fill="none"><path d="M8 12 20 5l12 7-12 7L8 12Z" fill="currentColor"/>
-      <path d="m8 19 12 7 12-7M8 26l12 7 12-7" stroke="currentColor" strokeWidth="3" strokeLinejoin="round"/></svg>
+    <img src="/logo.png" alt="" />
   </span>CollabCanvas</span>
 }
 

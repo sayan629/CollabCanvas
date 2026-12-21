@@ -4,6 +4,8 @@
 .landing-nav { justify-content: space-between; gap: 20px; padding: 18px clamp(20px, 5vw, 84px); border-bottom: 1px solid var(--border); position: relative; z-index: 2; background: var(--surface); }
 .landing-brand { gap: 10px; font-size: 23px; font-weight: 750; letter-spacing: -.065em; white-space: nowrap; }
 .landing-mark { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: #25C77A; color: #111418; }
+.landing-mark:has(img) { background: transparent; overflow: hidden; }
+.landing-mark img { display: block; width: 100%; height: 100%; object-fit: contain; transform: scale(1.35); }
 .landing-mark svg { width: 32px; }
 .landing-nav nav, .nav-actions { gap: clamp(12px, 2vw, 30px); }
 .nav-actions > .button { width: 36px; height: 36px; min-height: 36px; padding: 0; display: grid; place-items: center; }
