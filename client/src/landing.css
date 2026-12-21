@@ -76,6 +76,11 @@
 .feature-copy h3 { font-size: clamp(29px, 3.5vw, 52px); letter-spacing: -.065em; line-height: 1.04; margin: 13px 0; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
 .steps > div { border-top: 1px solid var(--border); padding-top: 16px; }
+.steps .step-card { position: relative; border-top: 0; padding: 16px 10px 12px 0; }
+.step-line { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, #25C77A, var(--border)); transform-origin: left; }
+.step-top { display: flex; justify-content: space-between; align-items: center; }
+.step-icon { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: #16865a; }
+[data-theme="dark"] .step-icon { color: #B7F3D0; }
 .steps span { font: 700 13px Consolas, monospace; color: var(--muted); }
 .steps h3 { margin: 18px 0 8px; font-size: 24px; letter-spacing: -.05em; }
 .final-cta { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-radius: 20px; padding: clamp(26px, 5vw, 72px); background: #25C77A; color: #111418; }

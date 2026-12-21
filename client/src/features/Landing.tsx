@@ -1,6 +1,6 @@
 import { useState, type PointerEvent } from 'react'
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react'
-import { ArrowDown, ArrowUpRight, Layers3, Menu, MousePointer2, PenLine, RotateCcw, Square, Type } from 'lucide-react'
+import { ArrowDown, ArrowUpRight, Layers3, Menu, MousePointer2, PenLine, RotateCcw, Square, Type, PanelsTopLeft, Users, PencilRuler } from 'lucide-react'
 import { ThemeToggle } from '../components/ui'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AuthDialog } from './AuthDialog'
@@ -135,7 +135,20 @@ export function Landing() {
       </RevealSection>
       <RevealSection id="how-it-works">
         <div className="story-heading"><div className="landing-kicker">02 / HOW IT WORKS</div><h2>Make space for ideas.</h2></div>
-        <div className="steps">{[['01', 'Create a board', 'Open a fresh canvas for your next project.'], ['02', 'Invite your team', 'Share a link and choose their access.'], ['03', 'Build together', 'Sketch, organize and refine in real time.']].map(([n, title, body]) => <div key={n}><span>{n}</span><h3>{title}</h3><p>{body}</p></div>)}</div>
+        <div className="steps">{[
+          { n: '01', title: 'Create a board', body: 'Open a fresh canvas for your next project.', Icon: PanelsTopLeft },
+          { n: '02', title: 'Invite your team', body: 'Share a link and choose their access.', Icon: Users },
+          { n: '03', title: 'Build together', body: 'Sketch, organize and refine in real time.', Icon: PencilRuler },
+        ].map(({ n, title, body, Icon }, index) => <motion.div key={n} className="step-card"
+          initial={reduced ? false : { opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: .2 }} transition={{ duration: .45, delay: reduced ? 0 : index * .14 }}
+          whileHover={reduced ? undefined : { y: -4 }}>
+          <motion.i className="step-line" initial={reduced ? false : { scaleX: 0 }} whileInView={{ scaleX: 1 }}
+            viewport={{ once: true }} transition={{ duration: .6, delay: reduced ? 0 : index * .14 }}/>
+          <div className="step-top"><span>{n}</span><motion.b className="step-icon"
+            whileHover={reduced ? undefined : { rotate: -9, scale: 1.12 }}><Icon size={22}/></motion.b></div>
+          <h3>{title}</h3><p>{body}</p>
+        </motion.div>)}</div>
       </RevealSection>
       <RevealSection id="get-started"><div className="final-cta"><div><div className="landing-kicker">YOUR NEXT SESSION</div><h2>Bring ideas to life.</h2></div><button className="landing-cta" onClick={() => setAuth('register')}>{user ? 'Open workspace' : 'Get started'} <ArrowUpRight size={19}/></button></div></RevealSection>
     </main>
