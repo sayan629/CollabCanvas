@@ -103,6 +103,8 @@
   .writing-animation .handwriting { stroke-dashoffset: 0; }
   .writing-animation .erase-mask { transform: translateX(-200px); }
 }
+.board-art-button .sheet-front { border: clamp(4px, .8vw, 10px) solid #25C77A; border-radius: 12px; background: #E7FFF2; }
+.board-art-button .sheet-front .writing-animation { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; overflow: hidden; filter: none; }
 .board-art-button svg { aspect-ratio: 2; }
 .favorite-button { position: absolute; top: 9px; right: 9px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #E7FFF2; color: #111418; border: 1px solid #70798166; }
 .favorite-button[aria-pressed="true"] { background: #25C77A; }
