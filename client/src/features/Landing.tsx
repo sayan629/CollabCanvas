@@ -25,6 +25,7 @@ function BoardPreview() {
     return { x: (event.clientX - bounds.left) / bounds.width * 520, y: (event.clientY - bounds.top) / bounds.height * 360 }
   }
   function start(event: PointerEvent<SVGSVGElement>) {
+    event.preventDefault()
     const p = point(event)
     if (tool === 'Pen') {
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -43,7 +44,8 @@ function BoardPreview() {
       <div className="preview-title"><span className="window-dots"><i /><i /><i /></span><span>Studio / Product kickoff</span><span className="preview-live"><i /> Live</span></div>
       <div className="preview-board">
         <svg className="board-art" viewBox="0 0 520 360" preserveAspectRatio="none" role="img" aria-label="Interactive sample whiteboard. Choose a tool and draw or add a shape."
-          onPointerDown={start} onPointerMove={move} onPointerUp={() => setDrawing(false)} onPointerCancel={() => setDrawing(false)}>
+          onPointerDown={start} onPointerMove={move} onPointerUp={() => setDrawing(false)} onPointerCancel={() => setDrawing(false)}
+          onLostPointerCapture={() => setDrawing(false)}>
           <defs><pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="currentColor" opacity=".18"/></pattern>
             <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8" fill="#707981"/></marker></defs>
           <rect width="520" height="360" fill="url(#dots)" />

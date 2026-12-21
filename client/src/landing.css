@@ -47,7 +47,8 @@
 .preview-live { display: flex; align-items: center; gap: 5px; font-size: 11px; }
 .preview-live i { width: 7px; height: 7px; background: #25C77A; border-radius: 50%; }
 .preview-board { position: relative; background: var(--background); }
-.board-art { display: block; width: 100%; aspect-ratio: 520 / 360; touch-action: none; cursor: crosshair; }
+.board-art { display: block; width: 100%; aspect-ratio: 520 / 360; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.board-art * { user-select: none; -webkit-user-select: none; }
 .demo-cursor { position: absolute; display: flex; align-items: center; gap: 3px; padding: 3px 7px 3px 3px; border-radius: 5px; background: #111418; color: #E7FFF2; font-size: 11px; font-weight: 700; pointer-events: none; }
 .cursor-one { top: 48%; left: 68%; }
 .cursor-two { top: 46%; left: 13%; background: #B7F3D0; color: #111418; }
