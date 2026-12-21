@@ -60,9 +60,25 @@ export function BoardArtwork({ board }: { board: Board }) {
     observer.observe(node)
     return () => { active = false; observer.disconnect() }
   }, [board.id, board.revision, board.updatedAt])
-  return <span ref={ref} className="board-art-container">{elements.length
-    ? <><CanvasPreview elements={elements} background={board.background}/><span className="preview-badge">Canvas preview</span></>
-    : <DefaultArtwork board={board}/>}</span>
+  return <span ref={ref} className={`board-cover cover-${board.background}`}>
+    <svg className="cover-pattern" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <g fill="none" stroke="currentColor" strokeWidth="1">
+        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(n => <ellipse key={n} cx="510" cy="150" rx={105 + n * 23} ry={65 + n * 16} transform="rotate(-28 510 150)"/>)}
+        <path d="M0 245C140 178 210 290 365 216S535 202 600 170" strokeWidth="2"/>
+      </g>
+      <g fill="currentColor"><circle cx="74" cy="220" r="4"/><circle cx="294" cy="239" r="5"/><circle cx="559" cy="45" r="4"/></g>
+    </svg>
+    <span className="cover-copy"><span className="cover-kicker"><span/> WORKSPACE BOARD</span>
+      <strong>{board.title}</strong><span className="cover-detail">{elements.length ? `${elements.length} canvas objects` : 'Creative workspace'}</span>
+    </span>
+    <span className="cover-stack" aria-hidden="true">
+      <span className="cover-sheet sheet-back"/><span className="cover-sheet sheet-middle"/>
+      <span className="cover-sheet sheet-front">{elements.length
+        ? <CanvasPreview elements={elements} background={board.background}/>
+        : <DefaultArtwork board={board}/>}</span>
+      <span className="cover-cursor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3 19 14l-7 1-3 6Z" fill="#FF7F60" stroke="#111418" strokeWidth="1.5" strokeLinejoin="round"/></svg></span>
+    </span>
+  </span>
 }
 
 export function DefaultArtwork({ board }: { board: Pick<Board, 'background' | 'artwork'> }) {
