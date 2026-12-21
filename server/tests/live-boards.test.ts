@@ -14,7 +14,7 @@ import { User } from '../src/user.js'
 import { Board, BoardElement, Invitation, MutationReceipt } from '../src/boardModels.js'
 
 test('live Atlas board permissions, transactions, invitations and persistence', {
-  skip: process.env.RUN_LIVE_MONGO !== '1', timeout: 180000,
+  skip: process.env.RUN_LIVE_MONGO !== '1', timeout: 300000,
 }, async () => {
   const config = { ...loadConfig(), NODE_ENV: 'test' as const }
   const dbName = 'ccverify_' + randomUUID().replaceAll('-', '').slice(0, 24)
@@ -139,7 +139,7 @@ test('live Atlas board permissions, transactions, invitations and persistence', 
       })
       try {
         const base = 'http://127.0.0.1:' + port
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < 400; i++) {
           if (child.exitCode !== null || child.signalCode !== null) throw new Error('Backend exited during startup')
           try {
             if ((await fetch(base + '/api/health')).ok) {

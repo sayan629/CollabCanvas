@@ -4,12 +4,13 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests"
+    "lint": "eslint src tests",
+    "images:cleanup": "tsx src/cleanupImages.ts"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +28,8 @@
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.6",
+    "multer": "^2.5.0",
+    "sharp": "^0.35.6",
     "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
@@ -37,6 +40,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.3.0",
     "@types/node": "^26.6.12",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.17.0",

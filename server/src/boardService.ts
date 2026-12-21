@@ -5,6 +5,7 @@ import { ApiError } from './http.js'
 import { elementData, bulkMutation, objectId, type ElementOperation, listQuery, boardCreate, boardPatch, invitationCreate } from './boardValidation.js'
 import type { z } from 'zod'
 import { withBoardLock, publishBoardEvent } from './boardEvents.js'
+import { linkImage, unlinkImage, unlinkBoardImages } from './imageReferences.js'
 
 type BoardDoc = HydratedDocument<BoardRecord>
 const missing = () => new ApiError(404, 'NOT_FOUND', 'Board or resource not found.')
@@ -90,6 +91,7 @@ const boardOperations = {
   async remove(id: string, actor: string) {
     return transaction(async session => {
       await access(id, actor, ['owner'], session)
+      await unlinkBoardImages(id, session)
       await BoardElement.deleteMany({ boardId: id }, { session })
       await Invitation.deleteMany({ boardId: id }, { session })
       await MutationReceipt.deleteMany({ boardId: id }, { session })
@@ -107,6 +109,7 @@ const boardOperations = {
         background: board.background, ownerId: actor,
       }], { session })
       const elements = await BoardElement.find({ boardId: id }).session(session)
+      for (const element of elements) await linkImage(copy._id.toString(), element.elementId, element.data, session, id)
       if (elements.length) await BoardElement.insertMany(elements.map(e => ({
         boardId: copy._id.toString(), elementId: e.elementId, data: e.data, createdBy: actor, updatedBy: actor,
       })), { session })
@@ -151,14 +154,22 @@ const boardOperations = {
       for (const op of input.operations) {
         if (op.type === 'create') {
           if (elementCount >= 10000) throw conflict('Board element limit reached.')
+          await linkImage(id, op.element.id, op.element.data, session)
           await BoardElement.create([{ boardId: id, elementId: op.element.id, data: op.element.data, createdBy: actor, updatedBy: actor }], { session })
           elementCount++
         } else {
           const element = await BoardElement.findOne({ boardId: id, elementId: op.elementId }).session(session)
           if (!element) throw missing()
-          if (op.type === 'delete') { await element.deleteOne({ session }); elementCount-- }
+          if (op.type === 'delete') { await unlinkImage(id, op.elementId, session); await element.deleteOne({ session }); elementCount-- }
           else {
-            element.data = elementData.parse({ ...element.data, ...op.changes })
+            const updated = elementData.parse({ ...element.data, ...op.changes })
+            if (updated.type === 'image' && updated.assetId !== element.data.assetId) {
+              await unlinkImage(id, op.elementId, session)
+              await linkImage(id, op.elementId, updated, session)
+            } else if (updated.type === 'image' && (updated.intrinsicWidth !== element.data.intrinsicWidth || updated.intrinsicHeight !== element.data.intrinsicHeight)) {
+              throw new ApiError(400, 'INVALID_IMAGE', 'Image dimensions cannot be changed.')
+            }
+            element.data = updated
             element.markModified('data')
             element.updatedBy = actor
             await element.save({ session })

@@ -33,6 +33,7 @@ const elementSchema = new Schema<ElementRecord>({
   createdBy: { type: String, required: true, immutable: true }, updatedBy: { type: String, required: true },
 }, { timestamps: true })
 elementSchema.index({ boardId: 1, elementId: 1 }, { unique: true })
+elementSchema.index({ 'data.assetId': 1 }, { sparse: true })
 export const BoardElement = model<ElementRecord>('BoardElement', elementSchema)
 
 type InvitationRecord = { boardId: string; tokenHash: string; role: 'editor' | 'viewer'; createdBy: string; expiresAt: Date; revokedAt: Date | null }

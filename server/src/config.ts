@@ -8,6 +8,7 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_SECONDS: z.coerce.number().int().positive().max(604800).default(86400),
   GOOGLE_CLIENT_ID: z.string().optional(),
+  UPLOAD_DIR: z.string().min(1).optional(),
 })
 export type Config = z.infer<typeof schema>
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

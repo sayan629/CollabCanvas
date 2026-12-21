@@ -78,7 +78,7 @@ test('live backend restart preserves registered users', { skip: process.env.RUN_
       env: { ...process.env, MONGODB_URI: uri.toString(), PORT: String(port), NODE_ENV: 'test' },
       stdio: 'ignore',
     })
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 400; i++) {
       if (child.exitCode !== null || child.signalCode !== null) throw new Error('Backend exited during startup')
       try { if ((await fetch(base + '/api/health')).ok) return } catch { /* starting */ }
       await delay(200)

@@ -104,3 +104,21 @@ After reconnecting, authenticate again, rejoin and request a snapshot. The respo
 For example, a successful update acknowledgement is `{ ok: true, data: { revision: 4, duplicate: false } }`. A stale update returns `{ ok: false, error: { code: 'CONFLICT', message: 'Board revision is stale. Fetch a new snapshot.' } }`.
 
 An update request can be sent as `socket.emit('element:update', { boardId, type: 'update', operationId, revision, elementId, changes: { x: 120, y: 80 } }, onAck)`.
+
+## Phase 9 images
+
+All image routes use the existing session cookie and the `/api/v1` prefix. Mutations require the configured `Origin`. The board UI still uses local image storage until Phase 10.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| POST | /uploads/images?boardId=ID | Multipart form with one `file` field. Returns 201 and `{ image }`. |
+| GET | /uploads/images/:imageId?boardId=ID | Returns the validated image bytes with their MIME type. |
+| DELETE | /uploads/images/:imageId?boardId=ID | Returns `{ success: true }` when an unreferenced image is deleted. |
+
+The image response contains `id, boardId, uploadedBy, name, mimeType, size, width, height, createdAt`. Use `id` as the canvas image element's `assetId` and the returned dimensions as `intrinsicWidth` and `intrinsicHeight`. Storage identifiers and paths remain private.
+
+PNG, JPEG and WEBP are accepted up to 10 MiB (10,485,760 bytes). The server checks the extension, MIME type, signature, complete file structure and decoded image. Static images are limited to 40 million pixels. Animated images are rejected.
+
+Owners and Editors can upload. Viewers can read images associated with their boards. A copied board can read images it references. Deletion requires the original board's Owner or the uploading Editor, and no board may still reference the image. An image in use returns 409. Invalid files and IDs return 400, missing authentication 401, insufficient permission 403, inaccessible resources 404, oversized requests 413 and rate limits 429. Unexpected storage or database errors return 500.
+
+Phase 10 should upload the file before placing the image element, fetch image bytes with credentials, and retain the returned asset ID. Remove all board references before requesting deletion. Handle a failed placement by offering deletion of the unused upload.

@@ -9,6 +9,8 @@ import { z } from 'zod'
 import { type Config } from './config.js'
 import { ApiError, authenticate as createAuthenticate, endSocketSession, type AuthRequest } from './http.js'
 import { boardRoutes } from './boardRoutes.js'
+import { imageRoutes } from './imageRoutes.js'
+import { LocalImageStorage, type ImageStorage } from './imageStorage.js'
 import { accounts as mongoAccounts, safeUser, type Accounts, type Account } from './user.js'
 import { googleVerifier, type GoogleVerifier } from './google.js'
 
@@ -17,7 +19,7 @@ const password = z.string().min(8).max(72).refine(v => Buffer.byteLength(v, 'utf
 const register = z.object({ name: z.string().trim().min(1).max(80), email, password })
 const login = z.object({ email, password: z.string().min(1).max(72) })
 const credential = z.object({ credential: z.string().min(1).max(16000) })
-export function createApp(config: Config, deps: { accounts?: Accounts; google?: GoogleVerifier; databaseHealthy?: () => boolean; rateLimitMax?: number } = {}) {
+export function createApp(config: Config, deps: { accounts?: Accounts; google?: GoogleVerifier; databaseHealthy?: () => boolean; rateLimitMax?: number; imageStorage?: ImageStorage } = {}) {
   const repo = deps.accounts ?? mongoAccounts
   const google = deps.google ?? (config.GOOGLE_CLIENT_ID ? googleVerifier(config.GOOGLE_CLIENT_ID) : undefined)
   const app = express()
@@ -96,9 +98,11 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
     res.json({ success: true })
   })
   app.use('/api/auth', router)
+  app.use('/api/v1/uploads/images', imageRoutes(authenticate, deps.imageStorage ?? new LocalImageStorage(config.UPLOAD_DIR)))
   app.use('/api/v1', boardRoutes(authenticate))
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Endpoint not found.')))
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) { next(err); return }
     if (err instanceof z.ZodError) { res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid request fields.' } }); return }
     if (err instanceof SyntaxError) { res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Invalid JSON.' } }); return }
     if (typeof err === 'object' && err !== null && 'type' in err && err.type === 'entity.too.large') {

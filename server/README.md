@@ -1,5 +1,15 @@
 # Backend setup
 
+## Phase 9 image storage
+
+Images are stored on the local filesystem. Set `UPLOAD_DIR` to an absolute directory or a path relative to the server directory. The default is `uploads`. Keep this directory private, writable by the backend, and backed up alongside Atlas. The default directory is excluded from Git.
+
+The API accepts static PNG, JPEG and WEBP files up to 10 MiB and 40 million pixels. It validates and decodes files before storing them under generated identifiers. Atlas contains metadata and board references only. The image API contracts and permissions are in `docs/FRONTEND_INTEGRATION_CONTRACTS.md`.
+
+Run `npm run images:cleanup` for a dry run. After reviewing the count, `npm run images:cleanup -- --apply` removes only files without metadata and unreferenced records whose original board is gone, after a 24-hour grace period. It never removes referenced images. Staging files left by a process crash require offline review while the server is stopped. Failed deletion records can be retried through the API while their board exists.
+
+Run the image validation tests with `npx tsx --test tests/image-validation.test.ts`. Set `RUN_LIVE_MONGO=1` when running `npm test` to exercise Atlas, real filesystem storage, backend restarts and cleanup in isolated temporary directories and databases.
+
 ## Phase 8 collaboration
 
 Socket.IO runs on the existing HTTP server. The application session cookie and configured frontend origin are required. See `docs/FRONTEND_INTEGRATION_CONTRACTS.md` for connection, event and recovery contracts.
