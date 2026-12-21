@@ -1,0 +1,79 @@
+import { Router, type RequestHandler } from 'express'
+import { z } from 'zod'
+import { type AuthRequest } from './http.js'
+import { boardService } from './boardService.js'
+import { boardCreate, boardPatch, objectId, keyId, listQuery, invitationCreate, memberRole,
+  mutationHeader, elementCreate, elementChanges, bulkMutation } from './boardValidation.js'
+
+const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+const boardId = (req: AuthRequest) => objectId.parse(req.params.boardId)
+const actor = (req: AuthRequest) => req.identity!.id
+export function boardRoutes(authenticate: RequestHandler) {
+  const router = Router()
+  router.use(authenticate)
+  router.get('/boards', async (req, res) => {
+    res.json(await boardService.list(actor(req), listQuery.parse(req.query)))
+  })
+  router.post('/boards', async (req, res) => {
+    res.status(201).json({ board: await boardService.create(actor(req), boardCreate.parse(req.body)) })
+  })
+  router.get('/boards/:boardId', async (req, res) => {
+    res.json({ board: await boardService.get(boardId(req), actor(req)) })
+  })
+  router.patch('/boards/:boardId', async (req, res) => {
+    res.json({ board: await boardService.update(boardId(req), actor(req), boardPatch.parse(req.body)) })
+  })
+  router.delete('/boards/:boardId', async (req, res) => {
+    res.json(await boardService.remove(boardId(req), actor(req)))
+  })
+  router.post('/boards/:boardId/duplicate', async (req, res) => {
+    z.strictObject({}).parse(req.body ?? {})
+    res.status(201).json({ board: await boardService.duplicate(boardId(req), actor(req)) })
+  })
+  router.get('/boards/:boardId/elements', async (req, res) => {
+    res.json(await boardService.snapshot(boardId(req), actor(req)))
+  })
+  router.post('/boards/:boardId/elements', async (req, res) => {
+    const data = z.strictObject({ ...mutationHeader, element: elementCreate }).parse(req.body)
+    res.status(201).json(await boardService.mutate(boardId(req), actor(req), {
+      operationId: data.operationId, revision: data.revision, operations: [{ type: 'create', element: data.element }],
+    }))
+  })
+  router.post('/boards/:boardId/elements/bulk', async (req, res) => {
+    res.json(await boardService.mutate(boardId(req), actor(req), bulkMutation.parse(req.body)))
+  })
+  router.patch('/boards/:boardId/elements/:elementId', async (req, res) => {
+    const data = z.strictObject({ ...mutationHeader, changes: elementChanges }).parse(req.body)
+    res.json(await boardService.mutate(boardId(req), actor(req), {
+      operationId: data.operationId, revision: data.revision,
+      operations: [{ type: 'update', elementId: keyId.parse(req.params.elementId), changes: data.changes }],
+    }))
+  })
+  router.delete('/boards/:boardId/elements/:elementId', async (req, res) => {
+    const data = z.strictObject(mutationHeader).parse(req.body)
+    res.json(await boardService.mutate(boardId(req), actor(req), {
+      ...data, operations: [{ type: 'delete', elementId: keyId.parse(req.params.elementId) }],
+    }))
+  })
+  router.post('/boards/:boardId/invitations', async (req, res) => {
+    res.status(201).json({ invitation: await boardService.invite(boardId(req), actor(req), invitationCreate.parse(req.body)) })
+  })
+  router.delete('/boards/:boardId/invitations/:invitationId', async (req, res) => {
+    res.json(await boardService.revoke(boardId(req), actor(req), objectId.parse(req.params.invitationId)))
+  })
+  router.get('/invitations/:token', async (req, res) => {
+    res.json({ invitation: await boardService.invitation(token.parse(req.params.token), actor(req), false) })
+  })
+  router.post('/invitations/:token/accept', async (req, res) => {
+    z.strictObject({}).parse(req.body ?? {})
+    res.json(await boardService.invitation(token.parse(req.params.token), actor(req), true))
+  })
+  router.patch('/boards/:boardId/members/:userId', async (req, res) => {
+    const { role } = z.strictObject({ role: memberRole }).parse(req.body)
+    res.json({ board: await boardService.member(boardId(req), actor(req), objectId.parse(req.params.userId), role) })
+  })
+  router.delete('/boards/:boardId/members/:userId', async (req, res) => {
+    res.json({ board: await boardService.member(boardId(req), actor(req), objectId.parse(req.params.userId), null) })
+  })
+  return router
+}

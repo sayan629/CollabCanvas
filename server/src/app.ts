@@ -7,18 +7,16 @@ import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import { type Config } from './config.js'
+import { ApiError, authenticate as createAuthenticate, type AuthRequest } from './http.js'
+import { boardRoutes } from './boardRoutes.js'
 import { accounts as mongoAccounts, safeUser, type Accounts, type Account } from './user.js'
 import { googleVerifier, type GoogleVerifier } from './google.js'
 
-class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message) }
-}
 const email = z.string().trim().email().max(254).transform(v => v.toLowerCase())
 const password = z.string().min(8).max(72).refine(v => Buffer.byteLength(v, 'utf8') <= 72 && /[A-Za-z]/.test(v) && /[0-9]/.test(v), 'Use letters and numbers, up to 72 bytes')
 const register = z.object({ name: z.string().trim().min(1).max(80), email, password })
 const login = z.object({ email, password: z.string().min(1).max(72) })
 const credential = z.object({ credential: z.string().min(1).max(16000) })
-type AuthRequest = Request & { identity?: Account }
 export function createApp(config: Config, deps: { accounts?: Accounts; google?: GoogleVerifier; databaseHealthy?: () => boolean; rateLimitMax?: number } = {}) {
   const repo = deps.accounts ?? mongoAccounts
   const google = deps.google ?? (config.GOOGLE_CLIENT_ID ? googleVerifier(config.GOOGLE_CLIENT_ID) : undefined)
@@ -26,7 +24,8 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
   app.disable('x-powered-by')
   app.use(helmet())
   app.use(cors({ origin: config.CLIENT_ORIGIN, credentials: true }))
-  app.use(express.json({ limit: '24kb' }))
+  app.use('/api/auth', express.json({ limit: '24kb' }))
+  app.use(express.json({ limit: '2mb' }))
   app.use(cookieParser())
   // Require the configured browser origin on every mutation, including login and logout.
   app.use((req, _res, next) => {
@@ -40,18 +39,7 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
     const token = jwt.sign({}, config.JWT_SECRET, { subject: user.id, expiresIn: config.JWT_EXPIRES_SECONDS, algorithm: 'HS256', issuer: 'collabcanvas', audience: 'collabcanvas-web' })
     res.cookie(cookie, token, { ...options, maxAge: config.JWT_EXPIRES_SECONDS * 1000 })
   }
-  const authenticate = async (req: AuthRequest, _res: Response, next: NextFunction) => {
-    try {
-      const token: unknown = req.cookies[cookie]
-      if (typeof token !== 'string') throw new Error()
-      const claims = jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'], issuer: 'collabcanvas', audience: 'collabcanvas-web' })
-      if (typeof claims === 'string' || !claims.sub) throw new Error()
-      const user = await repo.byId(claims.sub)
-      if (!user) throw new Error()
-      req.identity = user
-      next()
-    } catch { next(new ApiError(401, 'UNAUTHENTICATED', 'A valid session is required.')) }
-  }
+  const authenticate = createAuthenticate(config, repo)
   const limited = rateLimit({ windowMs: 15 * 60 * 1000, limit: deps.rateLimitMax ?? 30, standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: { code: 'RATE_LIMITED', message: 'Too many authentication attempts.' } } })
   app.get('/api/health', (_req, res) => {
@@ -87,6 +75,9 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
     if (!user) {
       if (await repo.byEmail(identity.email)) throw new ApiError(409, 'LINK_REQUIRED', 'Sign in to the existing account to link Google.')
       user = await repo.create({ name: identity.name, email: identity.email, googleSub: identity.sub, imageUrl: identity.imageUrl })
+    } else if (identity.imageUrl && identity.imageUrl !== user.imageUrl && repo.updateGoogleImage) {
+      await repo.updateGoogleImage(user.id, identity.imageUrl)
+      user.imageUrl = identity.imageUrl
     }
     session(res, user); res.json({ user: safeUser(user) })
   })
@@ -102,12 +93,16 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
     res.json({ success: true })
   })
   app.use('/api/auth', router)
+  app.use('/api/v1', boardRoutes(authenticate))
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Endpoint not found.')))
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof z.ZodError) { res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid request fields.' } }); return }
     if (err instanceof SyntaxError) { res.status(400).json({ error: { code: 'INVALID_JSON', message: 'Invalid JSON.' } }); return }
+    if (typeof err === 'object' && err !== null && 'type' in err && err.type === 'entity.too.large') {
+      res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request is too large.' } }); return
+    }
     if (typeof err === 'object' && err !== null && 'code' in err && err.code === 11000) {
-      res.status(409).json({ error: { code: 'ACCOUNT_EXISTS', message: 'Account or identity already exists.' } }); return
+      res.status(409).json({ error: { code: 'DUPLICATE', message: 'Resource already exists.' } }); return
     }
     if (err instanceof ApiError) { res.status(err.status).json({ error: { code: err.code, message: err.message } }); return }
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred.' } })

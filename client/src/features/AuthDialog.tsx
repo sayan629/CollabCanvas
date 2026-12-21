@@ -3,6 +3,8 @@ import { motion, useReducedMotion } from 'motion/react'
 import { ArrowRight, Eye, EyeOff, X } from 'lucide-react'
 import { authService } from '../services/auth'
 import { useAuth } from '../store/auth'
+import { GoogleSignIn } from '../components/GoogleSignIn'
+import { googleClientId, signInWithGoogle } from '../services/googleAuth'
 
 type Mode = 'login' | 'register'
 type Errors = Partial<Record<'name' | 'email' | 'password' | 'confirm' | 'form', string>>
@@ -34,7 +36,7 @@ export function AuthDialog({ mode, close, change, success }: { mode: Mode; close
     mounted.current = true
     const previous = document.activeElement as HTMLElement | null
     const element = dialog.current
-    const focusable = () => Array.from(element?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href]') ?? [])
+    const focusable = () => Array.from(element?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href], iframe') ?? [])
     if (!element?.contains(document.activeElement)) element?.querySelector('input')?.focus()
     function handleKey(event: KeyboardEvent) {
       if (event.key === 'Escape' && !busy.current) { close(); return }
@@ -115,6 +117,22 @@ export function AuthDialog({ mode, close, change, success }: { mode: Mode; close
       if (mounted.current) setLoading(false)
     }
   }
+  async function realGoogle(credential: string) {
+    if (busy.current) return
+    busy.current = true
+    setLoading(true)
+    setErrors({})
+    try {
+      const user = await signInWithGoogle(credential)
+      setUser(user)
+      success()
+    } catch (error) {
+      if (mounted.current) setErrors({ form: error instanceof Error ? error.message : 'Google sign-in failed.' })
+    } finally {
+      busy.current = false
+      if (mounted.current) setLoading(false)
+    }
+  }
   return <div className="dialog-backdrop" onClick={() => { if (!busy.current) close() }}>
     <motion.section ref={dialog} className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title"
       initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}
@@ -129,7 +147,10 @@ export function AuthDialog({ mode, close, change, success }: { mode: Mode; close
         <button className="text-link" onClick={() => setGooglePicker(false)}>Back to email</button>
         {errors.form && <p role="alert" className="field-error">{errors.form}</p>}
       </div> : <>
-      <button className="google-preview-button" onClick={() => setGooglePicker(true)} disabled={loading}>Continue with Google <small>Preview</small></button>
+      {googleClientId
+        ? <GoogleSignIn disabled={loading} onCredential={credential => { void realGoogle(credential) }}/>
+        : <button className="google-preview-button" onClick={() => setGooglePicker(true)} disabled={loading}>Continue with Google <small>Preview</small></button>}
+      {loading && googleClientId && <p role="status">Signing in…</p>}
       <div className="auth-divider">or use email</div>
       <form noValidate onSubmit={submit} onChange={clearErrors} aria-busy={loading}>
         {mode === 'register' && <div className="password-group"><label htmlFor="auth-name">Name</label>

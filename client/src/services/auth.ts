@@ -1,4 +1,4 @@
-export type MockUser = { id: string; name: string; email: string }
+export type MockUser = { id: string; name: string; email: string; imageUrl?: string | null }
 type Account = MockUser & { salt?: string; hash?: string; googleSubject?: string }
 export type Registration = { name: string; email: string; password: string }
 export type Credentials = { email: string; password: string }

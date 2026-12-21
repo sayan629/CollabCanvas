@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowUpRight, Check, Clock, FolderOpen, LayoutGrid, LogOut, Menu, MoreHorizontal, Plus, Search, Star, Users, X } from 'lucide-react'
 import { Brand } from '../Landing'
+import { UserAvatar } from '../../components/UserAvatar'
 import { ThemeToggle } from '../../components/ui'
 import { useAuth } from '../../store/auth'
 import { boardRepository } from './repository'
@@ -134,16 +135,18 @@ export function Dashboard() {
       <Link to="/" className="dash-brand" aria-label="CollabCanvas home"><Brand/></Link>
       <button className="drawer-close" aria-label="Close navigation" onClick={() => setDrawer(false)}><X size={20}/></button>
       <div className="dash-nav-label">WORKSPACE</div><nav className="dash-nav" aria-label="Workspace navigation">{nav}</nav>
-      <div className="sidebar-bottom"><ThemeToggle/><div className="sidebar-user"><span className="user-avatar">{user.name[0]?.toUpperCase()}</span>
-        <div><strong>{user.name}</strong><small>{user.email}</small></div></div>
-        <button className="dash-logout" aria-label="Log out" title="Log out" onClick={signOut}><LogOut size={17}/><span>Log out</span></button></div>
+      <div className="sidebar-bottom"><div className="sidebar-user"><UserAvatar user={user}/>
+        <div className="sidebar-identity"><strong>{user.name}</strong><small>{user.email}</small></div>
+        <button className="dash-logout" aria-label="Log out" title="Log out" onClick={signOut}><LogOut size={16}/></button>
+      </div></div>
     </aside>
     <main className="dash-main">
       <header className="dash-header"><button className="drawer-trigger" aria-label="Open navigation" onClick={() => setDrawer(true)}><Menu size={20}/></button>
         <div className="dash-breadcrumb">Workspace <span>/</span> <strong>{overview ? 'Overview' : view}</strong></div>
         <div className="dash-header-actions"><label className="dash-search"><Search size={17}/><input aria-label="Search boards" placeholder="Search boards" value={query} onChange={e => setQuery(e.target.value)}/></label>
+          <div className="dash-theme"><ThemeToggle/></div>
           <button className="landing-cta small" onClick={() => setDialog({ type: 'create' })}><Plus size={17}/> <span>Create board</span></button>
-          <span className="user-avatar" title={user.name}>{user.name[0]?.toUpperCase()}</span></div>
+          <UserAvatar user={user}/></div>
       </header>
       <motion.div className="dash-content" initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25 }}>
         {overview && !query && <section className="dash-welcome"><div><div className="landing-kicker">YOUR CREATIVE WORKSPACE</div><h1>Welcome, {user.name}.</h1><p>Pick up an idea or start a fresh board.</p></div>

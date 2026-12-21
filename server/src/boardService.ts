@@ -1,0 +1,207 @@
+import mongoose, { type ClientSession, type HydratedDocument } from 'mongoose'
+import { createHash, randomBytes } from 'node:crypto'
+import { Board, BoardElement, Invitation, MutationReceipt, type BoardRecord, type Role } from './boardModels.js'
+import { ApiError } from './http.js'
+import { elementData, bulkMutation, objectId, type ElementOperation, listQuery, boardCreate, boardPatch, invitationCreate } from './boardValidation.js'
+import type { z } from 'zod'
+
+type BoardDoc = HydratedDocument<BoardRecord>
+const missing = () => new ApiError(404, 'NOT_FOUND', 'Board or resource not found.')
+const forbidden = () => new ApiError(403, 'FORBIDDEN', 'Your role does not allow this action.')
+const conflict = (message: string) => new ApiError(409, 'CONFLICT', message)
+const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+export function boardRole(board: Pick<BoardRecord, 'ownerId' | 'members'>, actorId: string): Role | null {
+  if (board.ownerId === actorId) return 'owner'
+  return board.members.find(member => member.userId === actorId)?.role ?? null
+}
+export function requireRole(board: Pick<BoardRecord, 'ownerId' | 'members'>, actorId: string, allowed: Role[]): Role {
+  const role = boardRole(board, actorId)
+  if (!role) throw missing()
+  if (!allowed.includes(role)) throw forbidden()
+  return role
+}
+const everyone: Role[] = ['owner', 'editor', 'viewer']
+const writers: Role[] = ['owner', 'editor']
+async function transaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+  const session = await mongoose.startSession()
+  try {
+    let result!: T
+    await session.withTransaction(async () => { result = await work(session) }, {
+      readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' },
+    })
+    return result
+  } finally { await session.endSession() }
+}
+async function access(id: string, actor: string, allowed: Role[], session?: ClientSession) {
+  const board = await Board.findById(id).session(session ?? null)
+  if (!board) throw missing()
+  const role = requireRole(board, actor, allowed)
+  return { board, role }
+}
+function present(board: BoardDoc, role: Role) {
+  return {
+    id: board._id.toString(), title: board.title, description: board.description, ownerId: board.ownerId,
+    visibility: board.visibility, background: board.background, role, revision: board.revision,
+    members: board.members.map(({ userId, role, joinedAt }) => ({ userId, role, joinedAt })),
+    createdAt: board.createdAt, updatedAt: board.updatedAt,
+  }
+}
+async function touch(board: BoardDoc, session: ClientSession) {
+  board.revision++
+  await board.save({ session })
+}
+function elementView(element: { elementId: string; data: unknown; createdBy: string; updatedBy: string }) {
+  return { id: element.elementId, data: element.data, createdBy: element.createdBy, updatedBy: element.updatedBy }
+}
+export const boardService = {
+  async create(actor: string, input: z.infer<typeof boardCreate>) {
+    const board = await Board.create({ ...input, ownerId: actor })
+    return present(board, 'owner')
+  },
+  async list(actor: string, query: z.infer<typeof listQuery>) {
+    const membership = query.scope === 'owned' ? { ownerId: actor }
+      : query.scope === 'shared' ? { 'members.userId': actor }
+      : { $or: [{ ownerId: actor }, { 'members.userId': actor }] }
+    const escaped = query.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const filter = { ...membership, ...(query.q ? { $and: [{ $or: [
+      { title: { $regex: escaped, $options: 'i' } }, { description: { $regex: escaped, $options: 'i' } },
+    ] }] } : {}) }
+    const [boards, total] = await Promise.all([
+      Board.find(filter).sort({ updatedAt: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit),
+      Board.countDocuments(filter),
+    ])
+    return { boards: boards.map(b => present(b, boardRole(b, actor)!)), page: query.page, limit: query.limit, total }
+  },
+  async get(id: string, actor: string) {
+    const { board, role } = await access(id, actor, everyone)
+    return present(board, role)
+  },
+  async update(id: string, actor: string, input: z.infer<typeof boardPatch>) {
+    return transaction(async session => {
+      const { board } = await access(id, actor, ['owner'], session)
+      if (input.title !== undefined) board.title = input.title
+      if (input.description !== undefined) board.description = input.description
+      if (input.background !== undefined) board.background = input.background
+      await touch(board, session)
+      return present(board, 'owner')
+    })
+  },
+  async remove(id: string, actor: string) {
+    return transaction(async session => {
+      await access(id, actor, ['owner'], session)
+      await BoardElement.deleteMany({ boardId: id }, { session })
+      await Invitation.deleteMany({ boardId: id }, { session })
+      await MutationReceipt.deleteMany({ boardId: id }, { session })
+      await Board.deleteOne({ _id: id }, { session })
+      return { success: true }
+    })
+  },
+  async duplicate(id: string, actor: string) {
+    return transaction(async session => {
+      const { board } = await access(id, actor, writers, session)
+      // Serialize against permission changes and element writes on the source.
+      await touch(board, session)
+      const [copy] = await Board.create([{
+        title: board.title.slice(0, 93) + ' (copy)', description: board.description,
+        background: board.background, ownerId: actor,
+      }], { session })
+      const elements = await BoardElement.find({ boardId: id }).session(session)
+      if (elements.length) await BoardElement.insertMany(elements.map(e => ({
+        boardId: copy._id.toString(), elementId: e.elementId, data: e.data, createdBy: actor, updatedBy: actor,
+      })), { session })
+      return present(copy, 'owner')
+    })
+  },
+  async snapshot(id: string, actor: string) {
+    return transaction(async session => {
+      const { board } = await access(id, actor, everyone, session)
+      const elements = await BoardElement.find({ boardId: id }).sort({ createdAt: 1, _id: 1 }).session(session)
+      return { revision: board.revision, elements: elements.map(elementView) }
+    })
+  },
+  async mutate(id: string, actor: string, input: { operationId: string; revision: number; operations: ElementOperation[] }) {
+    id = objectId.parse(id)
+    input = bulkMutation.parse(input)
+    const fingerprint = hash(JSON.stringify(input))
+    return transaction(async session => {
+      const { board } = await access(id, actor, writers, session)
+      const receipt = await MutationReceipt.findOne({ boardId: id, operationId: input.operationId }).session(session)
+      if (receipt) {
+        if (receipt.actorId !== actor || receipt.fingerprint !== fingerprint) throw conflict('Operation ID was already used.')
+        return { revision: receipt.revision, duplicate: true }
+      }
+      if (board.revision !== input.revision) throw conflict('Board revision is stale. Fetch a new snapshot.')
+      let elementCount = input.operations.some(op => op.type === 'create')
+        ? await BoardElement.countDocuments({ boardId: id }).session(session) : 0
+      for (const op of input.operations) {
+        if (op.type === 'create') {
+          if (elementCount >= 10000) throw conflict('Board element limit reached.')
+          const exists = await BoardElement.exists({ boardId: id, elementId: op.element.id }).session(session)
+          if (exists) throw conflict('Element already exists.')
+          await BoardElement.create([{ boardId: id, elementId: op.element.id, data: op.element.data, createdBy: actor, updatedBy: actor }], { session })
+          elementCount++
+        } else {
+          const element = await BoardElement.findOne({ boardId: id, elementId: op.elementId }).session(session)
+          if (!element) throw missing()
+          if (op.type === 'delete') { await element.deleteOne({ session }); elementCount-- }
+          else {
+            element.data = elementData.parse({ ...element.data, ...op.changes })
+            element.markModified('data')
+            element.updatedBy = actor
+            await element.save({ session })
+          }
+        }
+      }
+      await touch(board, session)
+      await MutationReceipt.create([{ boardId: id, operationId: input.operationId, actorId: actor, fingerprint, revision: board.revision }], { session })
+      return { revision: board.revision, duplicate: false }
+    })
+  },
+  async invite(id: string, actor: string, input: z.infer<typeof invitationCreate>) {
+    const token = randomBytes(32).toString('base64url')
+    const expiresAt = new Date(Date.now() + input.expiresInHours * 3600000)
+    return transaction(async session => {
+      const { board } = await access(id, actor, ['owner'], session)
+      const [invite] = await Invitation.create([{ boardId: id, tokenHash: hash(token), role: input.role, createdBy: actor, expiresAt }], { session })
+      await touch(board, session)
+      return { id: invite._id.toString(), token, role: input.role, expiresAt }
+    })
+  },
+  async revoke(id: string, actor: string, invitationId: string) {
+    return transaction(async session => {
+      const { board } = await access(id, actor, ['owner'], session)
+      const invite = await Invitation.findOne({ _id: invitationId, boardId: id }).session(session)
+      if (!invite) throw missing()
+      if (invite.revokedAt) throw conflict('Invitation is already revoked.')
+      invite.revokedAt = new Date()
+      await invite.save({ session })
+      await touch(board, session)
+      return { success: true }
+    })
+  },
+  async invitation(token: string, actor: string, accept: boolean) {
+    return transaction(async session => {
+      const invite = await Invitation.findOne({ tokenHash: hash(token) }).session(session)
+      if (!invite || invite.revokedAt || invite.expiresAt.getTime() <= Date.now()) throw new ApiError(404, 'INVALID_INVITATION', 'Invitation is invalid or expired.')
+      const board = await Board.findById(invite.boardId).session(session)
+      if (!board) throw missing()
+      if (!accept) return { title: board.title, role: invite.role, expiresAt: invite.expiresAt }
+      if (boardRole(board, actor)) throw conflict('You already have access to this board.')
+      board.members.push({ userId: actor, role: invite.role, joinedAt: new Date() })
+      await touch(board, session)
+      return { board: present(board, invite.role) }
+    })
+  },
+  async member(id: string, actor: string, userId: string, role: 'editor' | 'viewer' | null) {
+    return transaction(async session => {
+      const { board } = await access(id, actor, ['owner'], session)
+      if (userId === board.ownerId) throw forbidden()
+      const index = board.members.findIndex(member => member.userId === userId)
+      if (index < 0) throw missing()
+      if (role) board.members[index].role = role
+      else board.members.splice(index, 1)
+      await touch(board, session)
+      return present(board, 'owner')
+    })
+  },
+}

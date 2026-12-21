@@ -16,6 +16,7 @@ export interface Accounts {
   byId(id: string): Promise<Account | null>
   create(data: UserRecord): Promise<Account>
   linkGoogle(id: string, sub: string): Promise<boolean>
+  updateGoogleImage?(id: string, imageUrl: string): Promise<void>
 }
 function account(doc: mongoose.HydratedDocument<UserRecord> | null): Account | null {
   return doc ? { id: doc._id.toString(), name: doc.name, email: doc.email, passwordHash: doc.passwordHash, googleSub: doc.googleSub, imageUrl: doc.imageUrl } : null
@@ -28,6 +29,9 @@ export const accounts: Accounts = {
   async linkGoogle(id, googleSub) {
     const result = await User.updateOne({ _id: id, googleSub: { $exists: false } }, { $set: { googleSub } })
     return result.modifiedCount === 1
+  },
+  async updateGoogleImage(id, imageUrl) {
+    await User.updateOne({ _id: id }, { $set: { imageUrl } })
   },
 }
 export function safeUser(user: Account) {

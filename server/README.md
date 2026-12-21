@@ -1,14 +1,24 @@
 # Backend setup
 
-The server provides Phase 6 authentication APIs. The frontend continues using its local preview adapter until Phase 10.
+## Phase 7 boards
+
+Board, element, invitation and membership APIs are available under `/api/v1`. See `docs/FRONTEND_INTEGRATION_CONTRACTS.md` for request and response contracts. The frontend board repositories remain local until integration.
+
+Board mutations use MongoDB transactions and require a replica set or sharded deployment. The configured Atlas deployment is used without changing its connection settings. Transactions keep revisions, element changes and operation receipts consistent.
+
+Run `$env:RUN_LIVE_MONGO='1'; npm test` in PowerShell to run the live tests against an isolated, uniquely named temporary database on the configured deployment. The test account needs permission to create indexes and drop that temporary database. Remove the variable afterward with `Remove-Item Env:RUN_LIVE_MONGO`. The separate `TEST_MONGODB_URI` test remains optional.
+
+The server provides authentication APIs. Google sign-in uses the backend, while email/password and board UI adapters remain local previews pending integration.
 
 ## Local setup
 
-Install Node.js 24 and MongoDB Community Edition. Start the MongoDB service and confirm it is listening on 127.0.0.1:27017. See the [MongoDB installation guide](https://www.mongodb.com/docs/manual/installation/) for platform instructions.
+Install Node.js 24 and use the configured MongoDB Atlas deployment. Set `MONGODB_URI` to your Atlas connection string in the server environment.
 
 From the server directory, run `npm ci`, copy `.env.example` to `.env`, and replace the JWT secret with a random value of at least 32 characters. Set the frontend origin and MongoDB URI for your machine. Set GOOGLE_CLIENT_ID when Google sign-in is configured.
 
 Run `npm run dev` for development, `npm run build` and `npm start` for the compiled server. Run `npm run lint`, `npm run typecheck`, and `npm test` for checks. API tests use an in-memory account adapter. To run the MongoDB integration test, set TEST_MONGODB_URI to a dedicated local test database before running npm test. Without it, that test is skipped.
+
+For the live authentication and backend restart checks, set `$env:RUN_LIVE_MONGO='1'` in PowerShell and run `npm test` from this directory. These checks use the configured MONGODB_URI and create and remove uniquely named temporary databases. Use a test deployment with permission to create indexes and drop those databases. Remove the environment variable afterward with `Remove-Item Env:RUN_LIVE_MONGO`.
 
 ## API
 

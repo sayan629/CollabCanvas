@@ -16,6 +16,12 @@
 .sidebar-user small { color: var(--muted); font-size: 11px; }
 .user-avatar, .mini-avatar { flex: none; display: grid; place-items: center; border-radius: 50%; font-weight: 750; color: #111418; background: #B7F3D0; }
 .user-avatar { width: 36px; height: 36px; }
+.user-avatar { overflow: hidden; }
+.user-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.sidebar-user .sidebar-identity { flex: 1; }
+.sidebar-user .dash-logout { flex: none; display: grid; place-items: center; padding: 8px; }
+.dash-theme .button { padding: 8px; }
+.dash-theme .button span { display: none; }
 .mini-avatar { width: 24px; height: 24px; font-size: 11px; }
 .dash-main { min-width: 0; }
 .dash-header { justify-content: space-between; min-height: 72px; padding: 12px clamp(18px, 3vw, 48px); border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -97,6 +103,7 @@
   .dash-brand .landing-brand { font-size: 0; gap: 0; }
   .dash-nav-label, .dash-nav span, .sidebar-user > div, .dash-logout span, .sidebar-bottom .button span { display: none; }
   .sidebar-bottom { align-items: center; }
+  .sidebar-user { flex-direction: column; gap: 5px; }
 }
 @media (max-width: 900px) {
   .dashboard { display: block; }
