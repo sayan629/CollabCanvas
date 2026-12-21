@@ -8,13 +8,15 @@ const previews = new Map<string, Promise<PreviewElement[]>>()
 
 function WritingAnimation() {
   const maskId = 'erase-' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  return <svg className="writing-animation" viewBox="0 0 200 72" preserveAspectRatio="none" aria-hidden="true">
+  return <svg className="writing-animation" viewBox="0 0 200 72" aria-hidden="true">
     <defs><mask id={maskId}><rect width="200" height="72" fill="white"/>
       <rect className="erase-mask" x="0" y="0" width="200" height="72" fill="black"/>
     </mask></defs>
-    <rect x="1" y="1" width="198" height="70" rx="8" fill="#F3EADB" stroke="#707981"/>
+    <rect x="1" y="1" width="198" height="70" rx="10" fill="#F3EADB" stroke="#707981"/>
     <g mask={`url(#${maskId})`} fill="none" stroke="#2D493B" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-      <path className="handwriting" pathLength="1" d="M14 40 Q20 13 27 35 T40 33 Q46 18 51 33 T64 34 Q70 18 76 33 T89 33 Q95 18 101 33 T114 33 Q120 18 126 33 T139 33 Q145 18 151 33 T164 33 Q170 22 178 32"/>
+      <path className="handwriting ink-one" pathLength="1" d="M14 38 Q22 12 28 35 T43 32 Q49 20 53 32 T65 34 Q72 21 77 32 T90 31"/>
+      <path className="handwriting ink-two" pathLength="1" d="M98 33 Q106 18 111 31 T124 33 Q131 20 137 31 T151 31 Q160 20 168 31"/>
+      <path className="handwriting ink-three" pathLength="1" d="M17 49 Q88 44 171 47"/>
     </g>
     <g className="writing-pen"><path d="M0 0 5 -16 12 -12 3 2Z" fill="#25C77A" stroke="#111418" strokeWidth="1.5"/><path d="M0 0 3 2 0 5Z" fill="#111418"/></g>
     <g className="writing-eraser"><path d="m-5 0 12-14 12 10-12 14Z" fill="#FF7F60" stroke="#111418" strokeWidth="1.5" strokeLinejoin="round"/><path d="m-5 0 7-8 12 10-7 8Z" fill="#fff" stroke="#111418" strokeWidth="1.5"/></g>
@@ -86,8 +88,13 @@ export function BoardArtwork({ board }: { board: Board }) {
     <span className="cover-copy"><span className="cover-kicker"><span/> WORKSPACE BOARD</span>
       <strong>{board.title}</strong><span className="cover-detail">{elements.length ? `${elements.length} canvas objects` : 'Creative workspace'}</span>
     </span>
-    {elements.length > 0 && <span className="cover-canvas" aria-hidden="true"><CanvasPreview elements={elements} background={board.background}/></span>}
-    <WritingAnimation/>
+    <span className="cover-stack" aria-hidden="true">
+      <span className="cover-sheet sheet-back"/><span className="cover-sheet sheet-middle"/>
+      <span className="cover-sheet sheet-front">{elements.length
+        ? <CanvasPreview elements={elements} background={board.background}/>
+        : <DefaultArtwork board={board}/>}<WritingAnimation/></span>
+      <span className="cover-cursor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3 19 14l-7 1-3 6Z" fill="#FF7F60" stroke="#111418" strokeWidth="1.5" strokeLinejoin="round"/></svg></span>
+    </span>
   </span>
 }
 
