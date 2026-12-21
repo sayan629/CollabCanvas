@@ -1,5 +1,9 @@
 # Frontend integration contracts (Phase 5 preview)
 
+## Phase 6 authentication API
+
+The server exposes `/api/auth/register`, `/login`, `/logout`, `/me`, `/google` and `/google/link` under the authentication prefix. Responses use `{ user }` for authenticated profiles and `{ error: { code, message } }` for failures. Browser requests must include credentials and mutations must originate from the configured `CLIENT_ORIGIN`. Google linking requires an existing session and password reauthentication. Phase 10 will connect the frontend to these endpoints. See `server/README.md` for setup and payloads.
+
 The current frontend uses local adapters. They produce **simulated** collaboration and persist documents in this browser. Later server and Socket.IO work should replace adapters without changing workspace controls.
 
 ## Identity and scope

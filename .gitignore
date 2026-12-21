@@ -3,3 +3,9 @@
 /CODEX_MASTER_INSTRUCTIONS.md
 /PHASE_*_IMPLEMENTATION_PROMPT.md
 /docs-backup-before-refinement/
+
+**/node_modules/
+**/dist/
+**/.env
+**/.env.*
+!**/.env.example
