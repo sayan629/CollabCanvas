@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test'
 
+test('footer Get started opens registration', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('#get-started').getByRole('button', { name: 'Get started' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('dialog').getByLabel('Name', { exact: true })).toBeVisible()
+})
+
 test('landing preview and account UI', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))

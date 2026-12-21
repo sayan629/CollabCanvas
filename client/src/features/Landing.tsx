@@ -89,6 +89,7 @@ export function Landing() {
   const requested = params.get('auth')
   const auth = requested === 'login' || requested === 'register' ? requested : null
   function setAuth(mode: 'login' | 'register' | null) {
+    if (mode && user) { navigate('/dashboard'); return }
     setParams(mode ? { auth: mode } : {}, { replace: true })
   }
   const reduced = useReducedMotion()
@@ -137,7 +138,7 @@ export function Landing() {
         <div className="story-heading"><div className="landing-kicker">02 / HOW IT WORKS</div><h2>Make space for ideas.</h2></div>
         <div className="steps">{[['01', 'Create a board', 'Open a fresh canvas for your next project.'], ['02', 'Invite your team', 'Share a link and choose their access.'], ['03', 'Build together', 'Sketch, organize and refine in real time.']].map(([n, title, body]) => <div key={n}><span>{n}</span><h3>{title}</h3><p>{body}</p></div>)}</div>
       </RevealSection>
-      <RevealSection id="get-started"><div className="final-cta"><div><div className="landing-kicker">YOUR NEXT SESSION</div><h2>Bring ideas to life.</h2></div><button className="landing-cta" onClick={() => setAuth('register')}>Get started <ArrowUpRight size={19}/></button></div></RevealSection>
+      <RevealSection id="get-started"><div className="final-cta"><div><div className="landing-kicker">YOUR NEXT SESSION</div><h2>Bring ideas to life.</h2></div><button className="landing-cta" onClick={() => setAuth('register')}>{user ? 'Open workspace' : 'Get started'} <ArrowUpRight size={19}/></button></div></RevealSection>
     </main>
     <footer className="landing-footer"><div><Brand/><p>Visual collaboration for curious teams.</p></div><nav aria-label="Footer navigation"><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="/design-system">Design system</a></nav><span>Â© CollabCanvas</span></footer>
     {auth && !user && <AuthDialog key={auth} mode={auth} close={() => setAuth(null)} change={setAuth}
