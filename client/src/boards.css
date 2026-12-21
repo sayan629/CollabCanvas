@@ -39,6 +39,28 @@
 .dash-welcome p { color: #B7F3D0; font-size: 15px; }
 .welcome-art { width: 31%; max-width: 320px; transform: rotate(-8deg) translateY(10%); flex: none; }
 .welcome-art svg { width: 100%; border: 1px solid #707981; border-radius: 10px; }
+.welcome-art { width: 39%; max-width: 420px; transform: none; }
+.welcome-art .welcome-canvas-scene { display: block; border: 0; overflow: visible; }
+.welcome-note { animation: welcome-float 4s ease-in-out infinite; }
+.welcome-note.note-two { animation-delay: -2s; }
+.welcome-link { animation: welcome-dots 5s linear infinite; }
+.welcome-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: welcome-ink 6s ease-in-out infinite; }
+.welcome-pencil { animation: welcome-pencil 6s ease-in-out infinite; }
+@keyframes welcome-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+@keyframes welcome-dots { to { stroke-dashoffset: -32; } }
+@keyframes welcome-ink { 0%, 8% { stroke-dashoffset: 1; } 55%, 88% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 1; } }
+@keyframes welcome-pencil {
+  0%, 8% { transform: translate(127px, 112px); }
+  28% { transform: translate(156px, 125px); }
+  42% { transform: translate(180px, 132px); }
+  55%, 88% { transform: translate(220px, 128px); }
+  100% { transform: translate(127px, 112px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-canvas-scene * { animation: none !important; }
+  .welcome-draw { stroke-dashoffset: 0; }
+  .welcome-pencil { transform: translate(220px, 128px); }
+}
 .dash-section { margin-top: clamp(25px, 3vw, 44px); }
 .dash-section-title { justify-content: space-between; margin-bottom: 15px; }
 .dash-section-title h2 { font-size: clamp(22px, 2.3vw, 34px); font-weight: 730; letter-spacing: -.055em; }
