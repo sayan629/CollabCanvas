@@ -71,8 +71,11 @@
 .simulate-button, .image-place { width: 100%; background: #25C77A !important; color: #111418 !important; font-weight: 800; }
 .notice { justify-content: space-between; font-size: 13px; }
 .notice.read { opacity: .65; }
-.image-dialog > p { font-size: 13px; color: var(--muted); }
-.image-dialog label { display: grid; gap: 6px; font-size: 13px; }
+.image-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
+.image-dialog .collab-dialog-title h2 { margin: 5px 0 0; }
+.image-dialog > p { margin: 0; font-size: 13px; color: var(--muted); }
+.image-dialog label { display: grid; gap: 8px; font-size: 13px; }
+.image-dialog .image-place { min-height: 42px; }
 .image-preview { display: grid; gap: 6px; margin: 14px 0; }
 .image-preview img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; background: #e7fff2; }
 .image-preview span { color: var(--muted); font-size: 12px; }
