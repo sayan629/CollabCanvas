@@ -91,3 +91,15 @@ test('mobile navigation opens login and links to sections', async ({ page }) => 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('Google preview uses a local identity without contacting Google', async ({ page }) => {
+  const external: string[] = []
+  page.on('request', request => { if (/googleapis|accounts\.google|gstatic/.test(request.url())) external.push(request.url()) })
+  await page.goto('/login')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: /Continue with Google/ }).click()
+  await dialog.getByRole('button', { name: /Google Studio/ }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('heading', { name: 'Welcome, Google Studio.' })).toBeVisible()
+  expect(external).toEqual([])
+})

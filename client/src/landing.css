@@ -107,6 +107,11 @@
 }
 .auth-dialog .remember { display: flex; align-items: center; }
 .demo-disclaimer { color: var(--muted); font-size: 12px; }
+.google-preview-button, .mock-google-picker { width: 100%; }
+.google-preview-button { border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--text); padding: 9px; font-weight: 650; }
+.google-preview-button small { color: var(--muted); font-weight: 400; }
+.auth-divider { text-align: center; margin: 8px 0; font-size: 11px; color: var(--muted); }
+.mock-google-picker { display: grid; gap: 12px; font-size: 14px; }
 .field-error { color: #a32936; font-size: 12px; font-weight: 600; line-height: 1.35; }
 [data-theme="dark"] .field-error { color: #ff9ba5; }
 .auth-dialog input[aria-invalid="true"] { border-color: #d94c56; }

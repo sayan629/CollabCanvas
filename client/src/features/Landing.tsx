@@ -77,7 +77,7 @@ function BoardPreview() {
         <button aria-label="Reset preview" title="Reset preview" onClick={() => { setNotes([]); setStrokes([]); setSelected(false); setTool('Select') }}><RotateCcw size={16}/></button>
       </div>
     </div>
-    <div className="floating-note" aria-hidden="true"><span>âœ³</span> Team idea</div>
+    <div className="floating-note" aria-hidden="true"><span>✳</span> Team idea</div>
     <div className="preview-caption"><span>01 / INTERACTIVE CANVAS</span><span>Try a tool â†—</span></div>
   </div>
 }
@@ -120,7 +120,7 @@ export function Landing() {
         <div className="hero-preview"><motion.div style={{ y: reduced ? 0 : drift }} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: .65, delay: .12 }}><BoardPreview /></motion.div></div>
       </section>
       <div className="marquee" tabIndex={0} aria-label="Brainstorm, sketch, map, plan, create"><div className="marquee-track">
-        {[0, 1].map((n) => <div className="marquee-group" key={n} aria-hidden={n === 1}>{['Brainstorm', 'Sketch', 'Map', 'Plan', 'Create'].map((word) => <span key={word}>{word}<i>âœ³</i></span>)}</div>)}
+        {[0, 1].map((n) => <div className="marquee-group" key={n} aria-hidden={n === 1}>{['Brainstorm', 'Sketch', 'Map', 'Plan', 'Create'].map((word) => <span key={word}>{word}<i>✳</i></span>)}</div>)}
       </div></div>
       <RevealSection id="features">
         <div className="story-heading"><div className="landing-kicker">01 / THE WORKSPACE</div><h2>From first thought<br/>to shared direction.</h2><p>Give every idea a place to grow with tools designed for visual collaboration.</p></div>

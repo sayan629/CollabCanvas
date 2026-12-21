@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type WheelEvent } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { motion } from 'motion/react'
+import { ArrowLeft, Copy, Eraser, Hand, Highlighter, ImagePlus, MousePointer2, Pen, Redo2, SlidersHorizontal, StickyNote, Trash2, Type, Undo2, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react'
+import { useAuth } from '../store/auth'
+import { useTheme } from '../store/theme'
+import { boardRepository } from '../features/boards/repository'
+import type { Board } from '../features/boards/types'
+import { boardPermissions } from '../features/boards/permissions'
+import { bounds, elementLabel, hitTest, moved, newElement, rotationHandle, screenToWorld, type Document, type Element, type Tool, type Viewport } from './model'
+import { localCanvasStorage } from './storage'
+import { indexedBoardStorage } from './indexedStorage'
+import { ImageAssetCache } from './imageAssets'
+import { ImageInsert } from './ImageInsert'
+import { MockCollaboration } from './collaboration'
+import { CollaborationControls, CollaboratorCursors } from './collaborationUI'
+import { applyRemote, commit, createHistory, redo, undo, type History } from './history'
+import { render } from './render'
+import './workspace.css'
+
+const tools: { id: Tool; label: string; icon?: typeof Pen }[] = [
+  { id: 'select', label: 'Select', icon: MousePointer2 }, { id: 'hand', label: 'Pan', icon: Hand },
+  { id: 'pen', label: 'Pen', icon: Pen }, { id: 'highlighter', label: 'Highlighter', icon: Highlighter },
+  { id: 'eraser', label: 'Eraser', icon: Eraser }, { id: 'rectangle', label: 'Rectangle' },
+  { id: 'circle', label: 'Circle' }, { id: 'ellipse', label: 'Ellipse' }, { id: 'triangle', label: 'Triangle' },
+  { id: 'line', label: 'Line' }, { id: 'arrow', label: 'Arrow' }, { id: 'diamond', label: 'Diamond' },
+  { id: 'polygon', label: 'Polygon' }, { id: 'text', label: 'Text', icon: Type }, { id: 'sticky', label: 'Sticky note', icon: StickyNote },
+]
+type Drag = { type: 'pan' | 'draw' | 'move' | 'resize' | 'rotate'; start: { x: number; y: number }; original?: Element; id?: string; ids?: string[]; before: Document; startAngle?: number }
+const isShape = (tool: Tool) => !['select', 'hand', 'pen', 'highlighter', 'eraser', 'text', 'sticky'].includes(tool)
+
+export function Workspace() {
+  const { id = '' } = useParams()
+  const user = useAuth(s => s.user)!
+  const theme = useTheme(s => s.theme)
+  let board: Board | undefined
+  try { board = boardRepository.getBoardById(user, id) } catch { /* Show recovery state below. */ }
+  const boardExists = Boolean(board)
+  const editable = board ? boardPermissions(board.role).editCanvas : false
+  const [collaboration] = useState(() => board ? new MockCollaboration(board, user) : null)
+  const [initial] = useState(() => {
+    try { return { history: createHistory(localCanvasStorage.load(user.id, id)), error: '' } }
+    catch (error) { return { history: createHistory({ version: 1, elements: [] }), error: error instanceof Error ? error.message : 'Canvas unavailable.' } }
+  })
+  const [history, setHistory] = useState<History>(initial.history)
+  const [loadError, setLoadError] = useState(initial.error)
+  const [ready, setReady] = useState(false)
+  const [saveStatus, setSaveStatus] = useState('Loading local canvas…')
+  const [savedDocument, setSavedDocument] = useState<Document | null>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const [selected, setSelected] = useState<string[]>([])
+  const [view, setView] = useState<Viewport>({ x: 80, y: 65, zoom: 1 })
+  const [stroke, setStroke] = useState('#111418')
+  const [fill, setFill] = useState('#B7F3D0')
+  const [width, setWidth] = useState(3)
+  const [fontSize, setFontSize] = useState(24)
+  const [opacity, setOpacity] = useState(1)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [insertingImage, setInsertingImage] = useState(false)
+  const [propertiesOpen, setPropertiesOpen] = useState(false)
+  const [renderVersion, setRenderVersion] = useState(0)
+  const imageCache = useMemo(() => new ImageAssetCache(user.id, id, () => setRenderVersion(value => value + 1)), [user.id, id])
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const holder = useRef<HTMLDivElement>(null)
+  const drag = useRef<Drag | null>(null)
+  const doc = history.present
+  const lastSaved = useRef<Document | null>(null)
+  const visibleSaveStatus = doc !== savedDocument && saveStatus === 'Saved locally' ? 'Saving locally…' : saveStatus
+  const documentForExit = useRef(doc)
+  useEffect(() => { documentForExit.current = doc }, [doc])
+  useEffect(() => () => {
+    if (ready && !loadError && documentForExit.current !== lastSaved.current)
+      void indexedBoardStorage.save(user.id, id, documentForExit.current).catch(() => undefined)
+  }, [ready, loadError, user.id, id])
+  const objectOptions = useMemo(() => doc.elements.map((element, index) => <option key={element.id} value={element.id}>{elementLabel(element, index)}</option>), [doc.elements])
+  const selectedElement = doc.elements.find(e => selected.includes(e.id))
+  const missingImages = doc.elements.filter(element => element.type === 'image' && element.assetId && imageCache.get(element.assetId) === null).length
+  const selectedIndex = selectedElement ? doc.elements.findIndex(e => e.id === selectedElement.id) : -1
+  const apply = useCallback((next: Document) => setHistory(h => commit(h, next)), [])
+  useEffect(() => {
+    let active = true
+    void indexedBoardStorage.load(user.id, id).then(document => {
+      if (!active) return
+      lastSaved.current = document
+      setSavedDocument(document); setHistory(createHistory(document)); setLoadError(''); setReady(true); setSaveStatus('Saved locally')
+    }).catch(error => {
+      if (!active) return
+      setLoadError(error instanceof Error ? error.message : 'Canvas could not be loaded.'); setReady(true)
+    })
+    return () => { active = false }
+  }, [user.id, id])
+  useEffect(() => { imageCache.activate(); return () => imageCache.dispose() }, [imageCache])
+  useEffect(() => { for (const element of doc.elements) if (element.type === 'image' && element.assetId) void imageCache.ensure(element.assetId) }, [doc.elements, imageCache])
+  useEffect(() => {
+    if (!collaboration) return
+    const timer = window.setInterval(() => collaboration.advance(), 1800)
+    return () => window.clearInterval(timer)
+  }, [collaboration])
+  useEffect(() => {
+    if (!collaboration) return
+    return collaboration.subscribeEvents(event => {
+      if (event.type !== 'object.changed' || !event.targetId || event.boardId !== id) return
+      setHistory(history => applyRemote(history, { ...history.present, elements: history.present.elements.map(element =>
+        element.id === event.targetId ? moved(element, event.deltaX ?? 0, event.deltaY ?? 0) : element) }))
+    })
+  }, [collaboration, id])
+  useEffect(() => {
+    if (loadError || !boardExists || !ready || history.present === lastSaved.current) return
+    const timer = window.setTimeout(() => {
+      setSaveStatus('Saving locally…')
+      void indexedBoardStorage.save(user.id, id, history.present).then(() => { lastSaved.current = history.present; setSavedDocument(history.present); setSaveStatus('Saved locally') })
+        .catch(error => setSaveStatus(`Save failed: ${error instanceof Error ? error.message : 'storage unavailable'}`))
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [history.present, user.id, id, boardExists, loadError, ready])
+  useEffect(() => {
+    const host = holder.current, element = canvas.current
+    if (!host || !element) return
+    const observer = new ResizeObserver(() => {
+      const rect = host.getBoundingClientRect(), dpr = window.devicePixelRatio || 1
+      element.width = Math.max(1, Math.round(rect.width * dpr)); element.height = Math.max(1, Math.round(rect.height * dpr))
+      element.style.width = rect.width + 'px'; element.style.height = rect.height + 'px'
+      const ctx = element.getContext('2d')
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      setView(current => ({ ...current }))
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    const element = canvas.current, host = holder.current
+    if (!element || !host) return
+    const ctx = element.getContext('2d')
+    if (!ctx) return
+    const dpr = window.devicePixelRatio || 1
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const frame = requestAnimationFrame(() => render(ctx, doc.elements, view, selected, editable, imageCache))
+    return () => cancelAnimationFrame(frame)
+  }, [doc, view, selected, theme, editable, imageCache, renderVersion])
+  function point(event: PointerEvent<HTMLCanvasElement> | MouseEvent<HTMLCanvasElement>) {
+    const r = event.currentTarget.getBoundingClientRect()
+    return { x: event.clientX - r.left, y: event.clientY - r.top }
+  }
+  function down(event: PointerEvent<HTMLCanvasElement>) {
+    if (!board || loadError || !ready) return
+    if (event.button !== 0 && event.button !== 1) return
+    const screen = point(event), world = screenToWorld(screen, view)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    if (tool === 'hand' || event.button === 1 || !editable) { drag.current = { type: 'pan', start: screen, before: doc }; return }
+    if (tool === 'select') {
+      if (selected.length === 1) {
+        const active = doc.elements.find(e => e.id === selected[0])
+        if (active?.type === 'shape') {
+          const handle = rotationHandle(active, view)
+          if (Math.hypot(screen.x - handle.x, screen.y - handle.y) <= 13) {
+            const b = bounds(active), cx = b.x + b.w / 2, cy = b.y + b.h / 2
+            drag.current = { type: 'rotate', start: world, id: active.id, original: active, before: doc,
+              startAngle: Math.atan2(world.y - cy, world.x - cx) }
+            return
+          }
+        }
+      }
+      const found = [...doc.elements].reverse().find(e => hitTest(e, world))
+      if (!found) { setSelected([]); return }
+      const ids = event.shiftKey ? Array.from(new Set([...selected, found.id])) : selected.includes(found.id) ? selected : [found.id]
+      setSelected(ids)
+      const b = bounds(found), resize = selected.includes(found.id) && Math.abs(world.x - (b.x + b.w)) < 14 / view.zoom && Math.abs(world.y - (b.y + b.h)) < 14 / view.zoom
+      drag.current = { type: resize ? 'resize' : 'move', start: world, id: found.id, ids, original: found, before: doc }
+      return
+    }
+    if (tool === 'eraser') {
+      const found = [...doc.elements].reverse().find(e => hitTest(e, world, 4 / view.zoom))
+      if (found) apply({ ...doc, elements: doc.elements.filter(e => e.id !== found.id) })
+      return
+    }
+    if (tool === 'text' || tool === 'sticky') {
+      const e = newElement(tool, world.x, world.y, { w: tool === 'sticky' ? 180 : 240, h: tool === 'sticky' ? 160 : 60,
+        text: tool === 'sticky' ? 'New note' : 'Double-click to edit', stroke, fill, width, fontSize, opacity })
+      apply({ ...doc, elements: [...doc.elements, e] }); setSelected([e.id]); setTool('select'); setEditing(e.id); return
+    }
+    const type = isShape(tool) ? 'shape' : 'stroke'
+    const e = newElement(type, world.x, world.y, { shape: isShape(tool) ? tool as Element['shape'] : undefined,
+      points: type === 'stroke' ? [world] : undefined, stroke, fill: type === 'stroke' ? 'transparent' : fill,
+      width: tool === 'highlighter' ? Math.max(12, width * 4) : width, opacity: tool === 'highlighter' ? .4 : opacity, fontSize })
+    drag.current = { type: 'draw', start: world, id: e.id, before: doc }
+    setHistory(h => ({ ...h, present: { ...h.present, elements: [...h.present.elements, e] } }))
+  }
+  function move(event: PointerEvent<HTMLCanvasElement>) {
+    const current = drag.current
+    if (!current) return
+    const screen = point(event)
+    if (current.type === 'pan') { setView(v => ({ ...v, x: v.x + screen.x - current.start.x, y: v.y + screen.y - current.start.y })); current.start = screen; return }
+    const world = screenToWorld(screen, view)
+    if (current.type === 'draw') {
+      setHistory(h => ({ ...h, present: { ...h.present, elements: h.present.elements.map(e => e.id !== current.id ? e :
+        e.type === 'stroke' ? { ...e, points: [...(e.points ?? []), world] } : { ...e, w: world.x - current.start.x, h: world.y - current.start.y }) } }))
+    } else if (current.original) {
+      const dx = world.x - current.start.x, dy = world.y - current.start.y
+      setHistory(h => ({ ...h, present: { ...h.present, elements: current.before.elements.map(e => {
+        if (current.type === 'move') return current.ids?.includes(e.id) ? moved(e, dx, dy) : e
+        if (e.id !== current.id) return e
+        if (current.type === 'rotate') {
+          const b = bounds(current.original!), angle = Math.atan2(world.y - b.y - b.h / 2, world.x - b.x - b.w / 2)
+          const rotation = current.original!.rotation + angle - (current.startAngle ?? 0)
+          return { ...current.original!, rotation: Math.atan2(Math.sin(rotation), Math.cos(rotation)) }
+        }
+        const nextWidth = Math.max(10, current.original!.w + dx)
+        return current.original!.type === 'image' ? { ...current.original!, w: nextWidth,
+          h: nextWidth * (current.original!.intrinsicHeight ?? 1) / (current.original!.intrinsicWidth ?? 1) }
+          : { ...current.original!, w: nextWidth, h: Math.max(10, current.original!.h + dy) }
+      }) } }))
+    }
+  }
+  function up() {
+    if (!drag.current) return
+    const previous = drag.current.before
+    if (drag.current.type !== 'pan') setHistory(h => ({ ...commit({ ...h, present: previous }, h.present), future: [] }))
+    drag.current = null
+  }
+  function wheel(event: WheelEvent<HTMLDivElement>) {
+    event.preventDefault()
+    if (event.ctrlKey || event.metaKey) {
+      const r = event.currentTarget.getBoundingClientRect(), p = { x: event.clientX - r.left, y: event.clientY - r.top }
+      setView(v => {
+        const zoom = Math.max(.2, Math.min(4, v.zoom * Math.exp(-event.deltaY * .002)))
+        const world = screenToWorld(p, v)
+        return { x: p.x - world.x * zoom, y: p.y - world.y * zoom, zoom }
+      })
+    } else setView(v => ({ ...v, x: v.x - event.deltaX, y: v.y - event.deltaY }))
+  }
+  function changeElement(change: Partial<Element>) {
+    if (!editable || !selected.length) return
+    apply({ ...doc, elements: doc.elements.map(e => selected.includes(e.id) ? { ...e, ...change } : e) })
+  }
+  function deleteSelected() {
+    if (!editable || !selected.length) return
+    apply({ ...doc, elements: doc.elements.filter(e => !selected.includes(e.id)) }); setSelected([])
+  }
+  function duplicateSelected() {
+    if (!editable || !selected.length) return
+    const copies = doc.elements.filter(e => selected.includes(e.id)).map(e => ({ ...moved(e, 24, 24), id: crypto.randomUUID() }))
+    apply({ ...doc, elements: [...doc.elements, ...copies] }); setSelected(copies.map(e => e.id))
+  }
+  function fit() {
+    if (!holder.current || !doc.elements.length) { setView({ x: 80, y: 65, zoom: 1 }); return }
+    const all = doc.elements.map(bounds), minX = Math.min(...all.map(b => b.x)), minY = Math.min(...all.map(b => b.y))
+    const maxX = Math.max(...all.map(b => b.x + b.w)), maxY = Math.max(...all.map(b => b.y + b.h))
+    const w = holder.current.clientWidth, h = holder.current.clientHeight
+    const zoom = Math.min(2, Math.max(.2, Math.min((w - 100) / Math.max(1, maxX - minX), (h - 100) / Math.max(1, maxY - minY))))
+    setView({ x: w / 2 - (minX + maxX) / 2 * zoom, y: h / 2 - (minY + maxY) / 2 * zoom, zoom })
+  }
+  async function placeImage(blob: Blob, preview: { name: string; width: number; height: number }) {
+    if (!editable || !ready) throw new Error('This board is not editable.')
+    const assetId = crypto.randomUUID()
+    await indexedBoardStorage.putImage(user.id, id, assetId, blob)
+    const scale = Math.min(1, 320 / preview.width, 240 / preview.height)
+    const w = preview.width * scale, h = preview.height * scale
+    const center = screenToWorld({ x: (holder.current?.clientWidth ?? 800) / 2, y: (holder.current?.clientHeight ?? 600) / 2 }, view)
+    const image = newElement('image', center.x - w / 2, center.y - h / 2, { w, h, assetId, alt: preview.name,
+      intrinsicWidth: preview.width, intrinsicHeight: preview.height, fill: 'transparent' })
+    apply({ ...doc, elements: [...doc.elements, image] }); setSelected([image.id]); setTool('select')
+  }
+  function simulateRemoteEdit() {
+    const target = selectedElement ?? doc.elements[0]
+    collaboration?.simulateRemoteChange(target?.id)
+  }
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      const target = event.target as HTMLElement
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || editing) return
+      if (event.key === 'Escape') { setSelected([]); setTool('select') }
+      if (!editable) return
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selected.length) { event.preventDefault(); deleteSelected() }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); setHistory(h => event.shiftKey ? redo(h) : undo(h)) }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateSelected() }
+      if (target === canvas.current && selected.length && /^Arrow(Left|Right|Up|Down)$/.test(event.key)) {
+        event.preventDefault()
+        const step = event.shiftKey ? 10 : 1
+        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+        apply({ ...doc, elements: doc.elements.map(e => selected.includes(e.id) ? moved(e, dx, dy) : e) })
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  if (!board) return <main className="workspace-missing"><Link to="/dashboard">← Back to workspace</Link><h1>Board unavailable</h1><p>This board was not found in your workspace.</p></main>
+  return <div className="workspace">
+    <header className="workspace-top"><Link to="/dashboard" aria-label="Back to workspace"><ArrowLeft size={20}/></Link><h1>{board.title}</h1>
+      <span className="workspace-status" role="status">{loadError || visibleSaveStatus}</span><span className="role-label">{board.role}</span>
+      {collaboration && <CollaborationControls adapter={collaboration} board={board} onRemoteEdit={simulateRemoteEdit}/>}
+      {editable && <button onClick={() => setInsertingImage(true)} disabled={!ready || !!loadError} aria-label="Insert image"><ImagePlus size={18}/></button>}
+      <button onClick={() => setHistory(h => undo(h))} disabled={!editable || !ready || !!loadError || !history.past.length} aria-label="Undo"><Undo2 size={18}/></button>
+      <button onClick={() => setHistory(h => redo(h))} disabled={!editable || !ready || !!loadError || !history.future.length} aria-label="Redo"><Redo2 size={18}/></button>
+    </header>
+    <div className="workspace-body">
+      <nav className="workspace-tools" aria-label="Drawing tools">{tools.map(item => {
+        const Icon = item.icon
+        return <button key={item.id} title={item.label} aria-label={item.label} aria-pressed={tool === item.id} disabled={!ready || !!loadError || (!editable && item.id !== 'select' && item.id !== 'hand')}
+          onClick={() => { setTool(item.id); setSelected([]) }}>{Icon ? <Icon size={19}/> : <span className="tool-symbol">{item.label[0]}</span>}</button>
+      })}</nav>
+      <div ref={holder} className="canvas-holder" onWheel={wheel}>
+        <button className="mobile-properties-toggle" aria-label={propertiesOpen ? 'Hide properties' : 'Show properties'} aria-expanded={propertiesOpen} onClick={() => setPropertiesOpen(open => !open)}><SlidersHorizontal size={18}/></button>
+        <canvas ref={canvas} tabIndex={0} aria-label={`Whiteboard canvas for ${board.title}${selectedElement ? `. Selected ${elementLabel(selectedElement, selectedIndex)}. Arrow keys move, Shift plus arrow moves faster, Delete removes.` : '. Select an object in the Objects list to edit it.'}`} role="img" data-tool={tool}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={event => {
+            if (!editable) return
+            const p = screenToWorld(point(event), view)
+            const found = [...doc.elements].reverse().find(e => (e.type === 'text' || e.type === 'sticky') && hitTest(e, p))
+            if (found) { setSelected([found.id]); setEditing(found.id) }
+          }}/>
+        {collaboration && <CollaboratorCursors adapter={collaboration} view={view}/>}
+        {!doc.elements.length && <div className="canvas-hint">Choose a tool to start drawing</div>}
+        {missingImages > 0 && <div className="canvas-image-warning" role="alert">{missingImages} local image{missingImages === 1 ? '' : 's'} could not be loaded. The canvas document was preserved.</div>}
+        <div className="canvas-zoom"><button aria-label="Zoom out" onClick={() => setView(v => ({ ...v, zoom: Math.max(.2, v.zoom / 1.2) }))}><ZoomOut size={17}/></button>
+          <span>{Math.round(view.zoom * 100)}%</span><button aria-label="Zoom in" onClick={() => setView(v => ({ ...v, zoom: Math.min(4, v.zoom * 1.2) }))}><ZoomIn size={17}/></button>
+          <button aria-label="Fit content" onClick={fit}><Maximize2 size={17}/></button></div>
+      </div>
+      <motion.aside className="workspace-properties" data-open={propertiesOpen} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        <div className="properties-title">Properties</div>
+        <label className="object-picker-label" htmlFor="canvas-object-picker">Objects</label>
+        <select id="canvas-object-picker" className="object-picker" value={selectedElement?.id ?? ''} onChange={event => { setSelected(event.target.value ? [event.target.value] : []); setTool('select') }}>
+          <option value="">{doc.elements.length ? 'Choose an object' : 'No objects yet'}</option>
+          {objectOptions}
+        </select>
+        {selectedElement && <button className="property-action" onClick={() => canvas.current?.focus()}>Focus {elementLabel(selectedElement, selectedIndex)} on canvas</button>}
+        {editable && ready && !loadError ? <>
+          <label>Stroke <input aria-label="Stroke color" type="color" value={selectedElement?.stroke ?? stroke} onChange={e => { setStroke(e.target.value); changeElement({ stroke: e.target.value }) }}/></label>
+          {(selectedElement?.type === 'shape' || selectedElement?.type === 'sticky' || ['rectangle','circle','ellipse','triangle','diamond','polygon','sticky'].includes(tool)) &&
+            <label>Fill <input aria-label="Fill color" type="color" value={selectedElement?.fill === 'transparent' ? '#B7F3D0' : selectedElement?.fill ?? fill} onChange={e => { setFill(e.target.value); changeElement({ fill: e.target.value }) }}/></label>}
+          {(selectedElement?.type === 'stroke' || selectedElement?.type === 'shape' || ['pen','highlighter','rectangle','line','arrow'].includes(tool)) &&
+            <label>Stroke width <input aria-label="Stroke width" type="range" min="1" max="24" value={selectedElement?.width ?? width} onChange={e => { setWidth(Number(e.target.value)); changeElement({ width: Number(e.target.value) }) }}/></label>}
+          <label>Opacity <input aria-label="Opacity" type="range" min=".1" max="1" step=".1" value={selectedElement?.opacity ?? opacity} onChange={e => { setOpacity(Number(e.target.value)); changeElement({ opacity: Number(e.target.value) }) }}/></label>
+          {(selectedElement?.type === 'text' || selectedElement?.type === 'sticky' || tool === 'text' || tool === 'sticky') &&
+            <label>Font size <input aria-label="Font size" type="number" min="12" max="96" value={selectedElement?.fontSize ?? fontSize} onChange={e => { setFontSize(Number(e.target.value)); changeElement({ fontSize: Number(e.target.value) }) }}/></label>}
+          {selectedElement && <>
+            {selectedElement.type === 'shape' && <label>Rotation <input aria-label="Rotation" type="range" min="-3.14" max="3.14" step=".01" value={selectedElement.rotation} onChange={e => changeElement({ rotation: Number(e.target.value) })}/></label>}
+            {(selectedElement.type === 'text' || selectedElement.type === 'sticky') && <>
+              <button className="property-action" onClick={() => setEditing(selectedElement.id)}>Edit text</button></>}
+            <button className="property-action" onClick={duplicateSelected}><Copy size={15}/> Duplicate</button>
+            <button className="property-action danger" onClick={deleteSelected}><Trash2 size={15}/> Delete</button>
+          </>}
+        </> : <p>{loadError ? 'Canvas storage unavailable' : !ready ? 'Loading canvas…' : 'View only'}</p>}
+      </motion.aside>
+    </div>
+    {editing && (() => {
+      const e = doc.elements.find(element => element.id === editing)
+      if (!e) return null
+      return <dialog open className="text-editor"><form onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); changeElement({ text: String(data.get('content') ?? '') }); setEditing(null) }}>
+        <h2>Edit {e.type === 'sticky' ? 'note' : 'text'}</h2><textarea name="content" aria-label="Text content" defaultValue={e.text} autoFocus maxLength={2000}/>
+        <div><button type="button" onClick={() => setEditing(null)}>Cancel</button><button type="submit">Save text</button></div>
+      </form></dialog>
+    })()}
+    {insertingImage && <ImageInsert onClose={() => setInsertingImage(false)} onPlace={placeImage}/>}
+  </div>
+}

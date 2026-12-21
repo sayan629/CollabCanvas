@@ -1,5 +1,5 @@
 export type MockUser = { id: string; name: string; email: string }
-type Account = MockUser & { salt: string; hash: string }
+type Account = MockUser & { salt?: string; hash?: string; googleSubject?: string }
 export type Registration = { name: string; email: string; password: string }
 export type Credentials = { email: string; password: string }
 
@@ -8,6 +8,7 @@ export interface AuthService {
   getSession(): MockUser | null
   register(input: Registration): Promise<MockUser>
   login(input: Credentials, remember: boolean): Promise<MockUser>
+  loginWithGoogle(remember: boolean): Promise<MockUser>
   logout(): void
 }
 
@@ -64,7 +65,20 @@ export const authService: AuthService = {
   },
   async login(input, remember) {
     const account = accounts().find(a => a.email === normalize(input.email))
-    if (!account || await derive(input.password, account.salt) !== account.hash) throw new Error('Email or password is incorrect.')
+    if (!account?.salt || !account.hash || await derive(input.password, account.salt) !== account.hash) throw new Error('Email or password is incorrect.')
+    return startSession(account, remember)
+  },
+  async loginWithGoogle(remember) {
+    // Local fixture only. No Google request or credential is used.
+    const subject = 'preview-google-studio'
+    const current = accounts()
+    let account = current.find(a => a.googleSubject === subject)
+    if (!account) {
+      const email = 'google-studio@example.com'
+      if (current.some(a => a.email === email)) throw new Error('This email belongs to an existing account. Use email and password.')
+      account = { id: crypto.randomUUID(), name: 'Google Studio', email, googleSubject: subject }
+      localStorage.setItem(accountsKey, JSON.stringify([...current, account]))
+    }
     return startSession(account, remember)
   },
   logout() {

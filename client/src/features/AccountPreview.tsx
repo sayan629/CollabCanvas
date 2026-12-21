@@ -1,22 +1,17 @@
-import { Navigate, useNavigate } from 'react-router-dom'
-import { ArrowLeft, LogOut } from 'lucide-react'
+import { Navigate, useParams } from 'react-router-dom'
 import { useAuth } from '../store/auth'
-import { ThemeToggle } from '../components/ui'
-import { Brand } from './Landing'
+import { Dashboard } from './boards/Dashboard'
+import { Workspace } from '../canvas/Workspace'
 
 export function AccountPreview() {
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
-  if (!user) return <Navigate to="/?auth=login" replace />
-  return <div className="landing account-preview">
-    <header className="landing-nav"><button className="text-link" onClick={() => navigate('/')} aria-label="Back to home"><Brand /></button>
-      <div className="nav-actions"><ThemeToggle/><button className="landing-cta small" onClick={() => { logout(); navigate('/', { replace: true }) }}><LogOut size={16}/> Log out</button></div>
-    </header>
-    <main className="account-content"><div className="landing-kicker">COLLABCANVAS / LOCAL PREVIEW</div>
-      <h1>Welcome, {user.name}.</h1><p>You are signed in to the local preview. Your workspace will be available in a later phase.</p>
-      <button className="explore-link" onClick={() => navigate('/')}><ArrowLeft size={16}/> Back to landing</button>
-    </main>
-  </div>
+  const user = useAuth(s => s.user)
+  return user ? <Dashboard /> : <Navigate to="/?auth=login" replace />
+}
+
+export function ProtectedBoardDetail() {
+  const user = useAuth(s => s.user)
+  const { id } = useParams()
+  return user ? <Workspace key={id} /> : <Navigate to="/?auth=login" replace />
 }
 
 export function AuthEntry({ mode }: { mode: 'login' | 'register' }) {

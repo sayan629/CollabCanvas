@@ -23,6 +23,8 @@ function PasswordField({ confirm = false, register = false, error }: { confirm?:
 export function AuthDialog({ mode, close, change, success }: { mode: Mode; close: () => void; change: (mode: Mode) => void; success: () => void }) {
   const [errors, setErrors] = useState<Errors>({})
   const [loading, setLoading] = useState(false)
+  const [googlePicker, setGooglePicker] = useState(false)
+  const [rememberGoogle, setRememberGoogle] = useState(false)
   const busy = useRef(false)
   const mounted = useRef(true)
   const dialog = useRef<HTMLElement>(null)
@@ -98,6 +100,21 @@ export function AuthDialog({ mode, close, change, success }: { mode: Mode; close
       return next
     })
   }
+  async function mockGoogle() {
+    if (busy.current) return
+    busy.current = true
+    setLoading(true)
+    try {
+      const user = await authService.loginWithGoogle(rememberGoogle)
+      setUser(user)
+      success()
+    } catch (error) {
+      if (mounted.current) setErrors({ form: error instanceof Error ? error.message : 'Local preview unavailable.' })
+    } finally {
+      busy.current = false
+      if (mounted.current) setLoading(false)
+    }
+  }
   return <div className="dialog-backdrop" onClick={() => { if (!busy.current) close() }}>
     <motion.section ref={dialog} className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title"
       initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}
@@ -105,6 +122,15 @@ export function AuthDialog({ mode, close, change, success }: { mode: Mode; close
       <button className="dialog-close" aria-label="Close dialog" disabled={loading} onClick={close}><X size={20}/></button>
       <div className="landing-kicker">COLLABCANVAS / PREVIEW</div>
       <h2 id="auth-title">{mode === 'login' ? 'Welcome back.' : 'Start creating.'}</h2>
+      {googlePicker ? <div className="mock-google-picker">
+        <p>Choose the simulated Google account. No Google connection is made.</p>
+        <button className="dash-secondary" disabled={loading} onClick={mockGoogle}>Google Studio · Continue</button>
+        <label className="remember"><input type="checkbox" checked={rememberGoogle} onChange={event => setRememberGoogle(event.target.checked)}/> Remember session</label>
+        <button className="text-link" onClick={() => setGooglePicker(false)}>Back to email</button>
+        {errors.form && <p role="alert" className="field-error">{errors.form}</p>}
+      </div> : <>
+      <button className="google-preview-button" onClick={() => setGooglePicker(true)} disabled={loading}>Continue with Google <small>Preview</small></button>
+      <div className="auth-divider">or use email</div>
       <form noValidate onSubmit={submit} onChange={clearErrors} aria-busy={loading}>
         {mode === 'register' && <div className="password-group"><label htmlFor="auth-name">Name</label>
           <input id="auth-name" name="name" autoComplete="name" required autoFocus aria-invalid={!!errors.name} aria-describedby={errors.name ? 'name-error' : undefined}/>
@@ -120,6 +146,7 @@ export function AuthDialog({ mode, close, change, success }: { mode: Mode; close
         <p className="demo-disclaimer">Local preview only. Accounts are stored in this browser.</p>
         <button type="button" className="text-link" disabled={loading} onClick={() => change(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Create an account' : 'Already have an account? Log in'}</button>
       </form>
+      </>}
     </motion.section>
   </div>
 }
