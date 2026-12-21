@@ -3,12 +3,16 @@ import { loadConfig } from './config.js'
 import { createApp } from './app.js'
 import { User } from './user.js'
 import { Board, BoardElement, Invitation, MutationReceipt } from './boardModels.js'
+import { createServer } from 'node:http'
+import { attachCollaboration } from './collaboration.js'
 const config = loadConfig()
 try {
   await mongoose.connect(config.MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
   await Promise.all([User.init(), Board.init(), BoardElement.init(), Invitation.init(), MutationReceipt.init()])
-  const server = createApp(config, { databaseHealthy: () => mongoose.connection.readyState === 1 }).listen(config.PORT, () => console.log('CollabCanvas API listening on port ' + config.PORT))
-  const stop = () => { server.close(() => { void mongoose.disconnect().then(() => process.exit(0)) }) }
+  const server = createServer(createApp(config, { databaseHealthy: () => mongoose.connection.readyState === 1 }))
+  const collaboration = attachCollaboration(server, config)
+  server.listen(config.PORT, () => console.log('CollabCanvas API listening on port ' + config.PORT))
+  const stop = () => { collaboration.dispose(); collaboration.io.close(() => { void mongoose.disconnect().then(() => process.exit(0)) }) }
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
 } catch {

@@ -4,6 +4,7 @@ import { Board, BoardElement, Invitation, MutationReceipt, type BoardRecord, typ
 import { ApiError } from './http.js'
 import { elementData, bulkMutation, objectId, type ElementOperation, listQuery, boardCreate, boardPatch, invitationCreate } from './boardValidation.js'
 import type { z } from 'zod'
+import { withBoardLock, publishBoardEvent } from './boardEvents.js'
 
 type BoardDoc = HydratedDocument<BoardRecord>
 const missing = () => new ApiError(404, 'NOT_FOUND', 'Board or resource not found.')
@@ -53,7 +54,7 @@ async function touch(board: BoardDoc, session: ClientSession) {
 function elementView(element: { elementId: string; data: unknown; createdBy: string; updatedBy: string }) {
   return { id: element.elementId, data: element.data, createdBy: element.createdBy, updatedBy: element.updatedBy }
 }
-export const boardService = {
+const boardOperations = {
   async create(actor: string, input: z.infer<typeof boardCreate>) {
     const board = await Board.create({ ...input, ownerId: actor })
     return present(board, 'owner')
@@ -119,6 +120,20 @@ export const boardService = {
       return { revision: board.revision, elements: elements.map(elementView) }
     })
   },
+  async recover(id: string, actor: string, operationIds: string[]) {
+    return transaction(async session => {
+      const { board } = await access(id, actor, everyone, session)
+      const elements = await BoardElement.find({ boardId: id }).sort({ createdAt: 1, _id: 1 }).session(session)
+      const receipts = await MutationReceipt.find({ boardId: id, actorId: actor, operationId: { $in: operationIds } }).session(session)
+      const committed = new Map(receipts.map(receipt => [receipt.operationId, receipt.revision]))
+      return {
+        revision: board.revision, elements: elements.map(elementView),
+        operations: operationIds.map(operationId => committed.has(operationId)
+          ? { operationId, status: 'committed' as const, revision: committed.get(operationId)! }
+          : { operationId, status: 'unknown' as const }),
+      }
+    })
+  },
   async mutate(id: string, actor: string, input: { operationId: string; revision: number; operations: ElementOperation[] }) {
     id = objectId.parse(id)
     input = bulkMutation.parse(input)
@@ -136,8 +151,6 @@ export const boardService = {
       for (const op of input.operations) {
         if (op.type === 'create') {
           if (elementCount >= 10000) throw conflict('Board element limit reached.')
-          const exists = await BoardElement.exists({ boardId: id, elementId: op.element.id }).session(session)
-          if (exists) throw conflict('Element already exists.')
           await BoardElement.create([{ boardId: id, elementId: op.element.id, data: op.element.data, createdBy: actor, updatedBy: actor }], { session })
           elementCount++
         } else {
@@ -155,6 +168,10 @@ export const boardService = {
       await touch(board, session)
       await MutationReceipt.create([{ boardId: id, operationId: input.operationId, actorId: actor, fingerprint, revision: board.revision }], { session })
       return { revision: board.revision, duplicate: false }
+    }).catch((error: unknown) => {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000)
+        throw conflict('Element or operation ID already exists.')
+      throw error
     })
   },
   async invite(id: string, actor: string, input: z.infer<typeof invitationCreate>) {
@@ -202,6 +219,76 @@ export const boardService = {
       else board.members.splice(index, 1)
       await touch(board, session)
       return present(board, 'owner')
+    })
+  },
+}
+
+// All writes affecting room access or revisions share the same ordering as room delivery.
+export const boardService = {
+  ...boardOperations,
+  update(id: string, actor: string, input: z.infer<typeof boardPatch>) {
+    return withBoardLock(id, async () => {
+      const result = await boardOperations.update(id, actor, input)
+      publishBoardEvent({ type: 'changed', boardId: id })
+      return result
+    })
+  },
+  remove(id: string, actor: string) {
+    return withBoardLock(id, async () => {
+      const result = await boardOperations.remove(id, actor)
+      publishBoardEvent({ type: 'deleted', boardId: id })
+      return result
+    })
+  },
+  duplicate(id: string, actor: string) {
+    return withBoardLock(id, async () => {
+      const result = await boardOperations.duplicate(id, actor)
+      publishBoardEvent({ type: 'changed', boardId: id })
+      return result
+    })
+  },
+  mutate(id: string, actor: string, input: { operationId: string; revision: number; operations: ElementOperation[] }, guard?: () => void) {
+    id = objectId.parse(id)
+    input = bulkMutation.parse(input)
+    return withBoardLock(id, async () => {
+      guard?.()
+      const result = await boardOperations.mutate(id, actor, input)
+      if (!result.duplicate) publishBoardEvent({
+        type: 'mutation', boardId: id, actorId: actor, operationId: input.operationId,
+        revision: result.revision, operations: input.operations,
+      })
+      return result
+    })
+  },
+  invite(id: string, actor: string, input: z.infer<typeof invitationCreate>) {
+    return withBoardLock(id, async () => {
+      const result = await boardOperations.invite(id, actor, input)
+      publishBoardEvent({ type: 'changed', boardId: id })
+      return result
+    })
+  },
+  revoke(id: string, actor: string, invitationId: string) {
+    return withBoardLock(id, async () => {
+      const result = await boardOperations.revoke(id, actor, invitationId)
+      publishBoardEvent({ type: 'changed', boardId: id })
+      return result
+    })
+  },
+  async invitation(token: string, actor: string, accept: boolean) {
+    if (!accept) return boardOperations.invitation(token, actor, false)
+    const invite = await Invitation.findOne({ tokenHash: hash(token) }).select('boardId')
+    if (!invite) throw new ApiError(404, 'INVALID_INVITATION', 'Invitation is invalid or expired.')
+    return withBoardLock(invite.boardId, async () => {
+      const result = await boardOperations.invitation(token, actor, true)
+      publishBoardEvent({ type: 'changed', boardId: invite.boardId })
+      return result
+    })
+  },
+  member(id: string, actor: string, userId: string, role: 'editor' | 'viewer' | null) {
+    return withBoardLock(id, async () => {
+      const result = await boardOperations.member(id, actor, userId, role)
+      publishBoardEvent({ type: 'member', boardId: id, userId, role })
+      return result
     })
   },
 }

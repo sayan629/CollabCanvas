@@ -56,3 +56,51 @@ Element responses contain `id, data, createdBy, updatedBy`. Data follows the can
 Element mutations return `{ revision, duplicate }`. Send the latest snapshot revision and a unique operation ID. Repeating the same operation ID and payload as the same authorized actor returns the recorded revision. A reused ID with different content or a stale revision returns 409. Fetch a fresh snapshot to resolve conflicts. Board changes, invitations, membership changes and duplication also advance the source board revision. Duplication copies elements into a new private board owned by the caller.
 
 Errors use `{ error: { code, message } }`. Invalid inputs return 400, missing sessions 401, insufficient roles 403, inaccessible or missing resources 404, conflicts 409 and oversized bodies 413. Unexpected database errors return 500. Invitation tokens are returned once at creation, stored only as hashes, and expire or can be revoked. Treat tokens as secrets.
+
+## Phase 8 Socket.IO
+
+Connect to the same backend HTTP server using Socket.IO with `withCredentials: true`. The browser must have the application session cookie from authentication. Configure the backend `CLIENT_ORIGIN` to the exact frontend origin. Use HTTPS with secure cookies outside local development. The server verifies the cookie during the handshake and disconnects at session expiry. No client-supplied user ID is accepted.
+
+The frontend collaboration adapter remains simulated until Phase 10. These contracts describe the backend for that integration.
+
+### Client events
+
+Every event accepts a payload and an acknowledgement callback. Successful acknowledgements use `{ ok: true, data }`. Failures use `{ ok: false, error: { code, message } }`. Without a callback, failures emit `error`.
+
+| Event | Payload |
+| --- | --- |
+| `board:join`, `board:leave` | `{ boardId }` |
+| `cursor:move` | `{ boardId, x, y }` in canvas coordinates |
+| `user:activity` | `{ boardId, presence: 'online' or 'idle' }` |
+| `element:create` | `{ boardId, type: 'create', operationId, revision, element: { id, data } }` |
+| `element:update` | `{ boardId, type: 'update', operationId, revision, elementId, changes }` |
+| `element:delete` | `{ boardId, type: 'delete', operationId, revision, elementId }` |
+| `element:batch-update` | `{ boardId, type: 'bulk', operationId, revision, operations }` |
+| `board:sync:request` | `{ boardId, pendingOperationIds?: string[] }` |
+| `board:sync:ack` | `{ boardId, revision }` |
+
+Join before sending board events. Join returns `{ boardId, role }`. Drawing payloads use the Phase 7 element schema and bulk operation format. Move an object through an update to its coordinates. Mutation acknowledgements return `{ revision, duplicate }`. A committed retry with the same operation ID and payload returns `duplicate: true` without another broadcast.
+
+### Server events
+
+| Event | Payload |
+| --- | --- |
+| `connection:status` | `{ status: 'connected' }`; use Socket.IO disconnect and reconnect events for connection loss |
+| `user:joined` | `{ boardId, user: { userId, name, role, presence } }` |
+| `user:left` | `{ boardId, userId, reason }` |
+| `users:updated` | `{ boardId, users: [{ userId, name, role, presence }] }` |
+| `cursor:updated` | `{ boardId, userId, x, y }` |
+| `element:created`, `element:updated`, `element:deleted` | `{ boardId, actorId, operationId, revision, operation, operationIndex, operationCount }` |
+| `board:sync:response` | `{ boardId, revision, elements, operations }` |
+| `board:sync:required` | `{ boardId, reason: 'conflict' or 'board-changed' or 'access-revoked' }` |
+| `error` | `{ code, message }` when no acknowledgement was supplied |
+
+The `operation` follows the Phase 7 bulk format. All operations in a batch share one revision and are indexed from zero. Committed mutations are delivered to all joined clients, including the sender. HTTP mutations use the same delivery path. Deduplicate by operation ID and apply a complete batch before advancing the local revision.
+
+Cursor updates are limited to one per 100 ms per connection and never persisted. Presence is aggregated by user across connections. Leaving or disconnecting removes the participant when their last connection closes. Removing a member or deleting the board sends `access-revoked` and removes affected connections from the room. Role changes update presence and require a fresh snapshot.
+
+After reconnecting, authenticate again, rejoin and request a snapshot. The response and acknowledgement include each requested operation ID with `status: 'committed'` and its revision, or `status: 'unknown'` when no receipt exists for this user. Keep unknown operations pending until resolved. A stale revision returns `CONFLICT` and triggers `board:sync:required`. Reconcile against the snapshot and surface unresolved conflicts. The server does not automatically merge conflicting edits. Use acknowledgement timeouts and retain pending operations after disconnect. Logout disconnects sockets using that session.
+
+For example, a successful update acknowledgement is `{ ok: true, data: { revision: 4, duplicate: false } }`. A stale update returns `{ ok: false, error: { code: 'CONFLICT', message: 'Board revision is stale. Fetch a new snapshot.' } }`.
+
+An update request can be sent as `socket.emit('element:update', { boardId, type: 'update', operationId, revision, elementId, changes: { x: 120, y: 80 } }, onAck)`.

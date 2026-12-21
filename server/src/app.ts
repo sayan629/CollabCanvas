@@ -7,7 +7,7 @@ import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import { type Config } from './config.js'
-import { ApiError, authenticate as createAuthenticate, type AuthRequest } from './http.js'
+import { ApiError, authenticate as createAuthenticate, endSocketSession, type AuthRequest } from './http.js'
 import { boardRoutes } from './boardRoutes.js'
 import { accounts as mongoAccounts, safeUser, type Accounts, type Account } from './user.js'
 import { googleVerifier, type GoogleVerifier } from './google.js'
@@ -62,7 +62,10 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
     session(res, user); res.json({ user: safeUser(user) })
   })
-  router.post('/logout', (_req, res) => { res.clearCookie(cookie, options); res.json({ success: true }) })
+  router.post('/logout', (req, res) => {
+    endSocketSession(req.cookies[cookie], config)
+    res.clearCookie(cookie, options); res.json({ success: true })
+  })
   router.get('/me', authenticate, (req: AuthRequest, res) => { res.json({ user: safeUser(req.identity!) }) })
   async function verified(value: string) {
     if (!google) throw new ApiError(503, 'GOOGLE_NOT_CONFIGURED', 'Google authentication is not configured.')

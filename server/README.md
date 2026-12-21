@@ -1,5 +1,13 @@
 # Backend setup
 
+## Phase 8 collaboration
+
+Socket.IO runs on the existing HTTP server. The application session cookie and configured frontend origin are required. See `docs/FRONTEND_INTEGRATION_CONTRACTS.md` for connection, event and recovery contracts.
+
+The room registry and write ordering are in memory and target one backend process. MongoDB transactions and operation receipts remain authoritative for persisted changes. Horizontal scaling requires additional coordination and is outside this phase.
+
+Run `$env:RUN_LIVE_MONGO='1'; npm test` from the server directory for the live Atlas Socket.IO tests. These tests create and drop a uniquely named temporary database. Without the flag, the live tests are skipped.
+
 ## Phase 7 boards
 
 Board, element, invitation and membership APIs are available under `/api/v1`. See `docs/FRONTEND_INTEGRATION_CONTRACTS.md` for request and response contracts. The frontend board repositories remain local until integration.
