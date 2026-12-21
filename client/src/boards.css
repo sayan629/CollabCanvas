@@ -49,6 +49,9 @@
 .board-card:hover { border-color: var(--secondary); }
 .board-art-button { display: block; width: 100%; overflow: hidden; border: 0; border-radius: 11px 11px 0 0; padding: 0; background: var(--background); }
 .board-artwork { display: block; width: 100%; }
+.board-art-container { display: block; width: 100%; position: relative; }
+.canvas-preview { background-image: radial-gradient(#70798144 1px, transparent 1px); background-size: 16px 16px; }
+.preview-badge { position: absolute; bottom: 10px; left: 12px; padding: 4px 8px; border-radius: 20px; background: #111418cc; color: #E7FFF2; font-size: 10px; font-weight: 700; letter-spacing: .04em; pointer-events: none; }
 .board-art-button svg { aspect-ratio: 2; }
 .favorite-button { position: absolute; top: 9px; right: 9px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #E7FFF2; color: #111418; border: 1px solid #70798166; }
 .favorite-button[aria-pressed="true"] { background: #25C77A; }

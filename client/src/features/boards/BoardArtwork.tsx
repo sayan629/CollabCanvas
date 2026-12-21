@@ -1,6 +1,71 @@
+import { useEffect, useRef, useState } from 'react'
+import { api, legacyFixtures } from '../../services/api'
+import type { Element } from '../../canvas/model'
 import type { Board } from './types'
 
-export function BoardArtwork({ board }: { board: Pick<Board, 'background' | 'artwork'> }) {
+type PreviewElement = Omit<Element, 'id'> & { id: string }
+const previews = new Map<string, Promise<PreviewElement[]>>()
+
+function CanvasPreview({ elements, background }: { elements: PreviewElement[]; background: Board['background'] }) {
+  const visible = elements.slice(0, 500)
+  const boxes = visible.map(e => {
+    const xs = e.points?.map(p => p.x) ?? [e.x, e.x + e.w]
+    const ys = e.points?.map(p => p.y) ?? [e.y, e.y + e.h]
+    const x = Math.min(...xs), y = Math.min(...ys)
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
+  })
+  const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y))
+  const right = Math.max(...boxes.map(b => b.x + b.w)), bottom = Math.max(...boxes.map(b => b.y + b.h))
+  const width = Math.max(80, right - left), height = Math.max(40, bottom - top)
+  const pad = Math.max(width, height) * .12
+  const bg = background === 'carbon' ? '#111418' : background === 'paper' ? '#E7FFF2' : '#B7F3D0'
+  return <svg viewBox={`${left - pad} ${top - pad} ${width + pad * 2} ${height + pad * 2}`} className="board-artwork canvas-preview" style={{ backgroundColor: bg }} aria-hidden="true">
+    {visible.map((e, i) => {
+      const b = boxes[i], cx = b.x + b.w / 2, cy = b.y + b.h / 2
+      const stroke = e.stroke || '#111418', fill = e.fill === 'transparent' ? 'none' : e.fill
+      return <g key={e.id} opacity={e.opacity ?? 1} transform={`rotate(${(e.rotation || 0) * 180 / Math.PI} ${cx} ${cy})`}>
+        {e.type === 'stroke' ? <polyline points={(e.points ?? []).map(p => p.x + ',' + p.y).join(' ')} fill="none" stroke={stroke} strokeWidth={e.width || 2} strokeLinecap="round" strokeLinejoin="round"/>
+          : e.type === 'text' ? <text x={b.x} y={b.y + e.fontSize} fontSize={e.fontSize} fill={stroke}>{e.text?.slice(0, 120)}</text>
+          : e.shape === 'line' || e.shape === 'arrow' ? <line x1={e.x} y1={e.y} x2={e.x + e.w} y2={e.y + e.h} stroke={stroke} strokeWidth={e.width || 2}/>
+          : e.shape === 'circle' || e.shape === 'ellipse' ? <ellipse cx={cx} cy={cy} rx={b.w / 2} ry={b.h / 2} fill={fill} stroke={stroke} strokeWidth={e.width || 2}/>
+          : <><rect x={b.x} y={b.y} width={b.w} height={b.h} rx={e.type === 'sticky' ? 4 : 1} fill={e.type === 'image' ? bg : fill} stroke={stroke} strokeWidth={e.width || 2}/>
+            {e.type === 'sticky' && <text x={b.x + 8} y={b.y + (e.fontSize || 16) + 5} fontSize={e.fontSize || 16} fill={stroke}>{e.text?.slice(0, 24)}</text>}
+          </>}
+      </g>
+    })}
+  </svg>
+}
+
+export function BoardArtwork({ board }: { board: Board }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [elements, setElements] = useState<PreviewElement[]>([])
+  useEffect(() => {
+    const node = ref.current
+    if (!node || legacyFixtures) return
+    let active = true
+    const load = () => {
+      const key = board.id + ':' + (board.revision ?? board.updatedAt)
+      let request = previews.get(key)
+      if (!request) {
+        request = api<{ elements: PreviewElement[] }>('/api/v1/boards/' + encodeURIComponent(board.id) + '/elements', {}, false)
+          .then(r => r.elements).catch(() => { previews.delete(key); return [] })
+        previews.set(key, request)
+        if (previews.size > 200) previews.delete(previews.keys().next().value!)
+      }
+      void request.then(items => { if (active) setElements(items) })
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { load(); observer.disconnect() }
+    }, { rootMargin: '150px' })
+    observer.observe(node)
+    return () => { active = false; observer.disconnect() }
+  }, [board.id, board.revision, board.updatedAt])
+  return <span ref={ref} className="board-art-container">{elements.length
+    ? <><CanvasPreview elements={elements} background={board.background}/><span className="preview-badge">Canvas preview</span></>
+    : <DefaultArtwork board={board}/>}</span>
+}
+
+export function DefaultArtwork({ board }: { board: Pick<Board, 'background' | 'artwork'> }) {
   const bg = board.background === 'carbon' ? '#111418' : board.background === 'paper' ? '#E7FFF2' : '#B7F3D0'
   const ink = board.background === 'carbon' ? '#E7FFF2' : '#111418'
   return <svg viewBox="0 0 320 160" className="board-artwork" aria-hidden="true" preserveAspectRatio="xMidYMid slice">

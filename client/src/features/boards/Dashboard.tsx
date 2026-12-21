@@ -8,7 +8,7 @@ import { ThemeToggle } from '../../components/ui'
 import { useAuth } from '../../store/auth'
 import { boardRepository } from './repository'
 import { boardPermissions } from './permissions'
-import { BoardArtwork } from './BoardArtwork'
+import { BoardArtwork, DefaultArtwork } from './BoardArtwork'
 import { BoardDialog, type BoardDialogMode } from './BoardDialog'
 import type { Board, BoardFilter, BoardInput, BoardSort } from './types'
 import '../../boards.css'
@@ -155,7 +155,7 @@ export function Dashboard() {
       </header>
       <motion.div className="dash-content" initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25 }}>
         {overview && !query && <section className="dash-welcome"><div><div className="landing-kicker">YOUR CREATIVE WORKSPACE</div><h1>Welcome, {user.name}.</h1><p>Pick up an idea or start a fresh board.</p></div>
-          <div className="welcome-art" aria-hidden="true"><BoardArtwork board={{ background: 'carbon', artwork: 'orbit' }}/></div></section>}
+          <div className="welcome-art" aria-hidden="true"><DefaultArtwork board={{ background: 'carbon', artwork: 'orbit' }}/></div></section>}
         {error && <div className="dash-error" role="alert">{error} <button onClick={() => void refresh()}>Retry</button></div>}
         {loading ? <p role="status">Loading boards…</p> : <>
           {overview && !query && recent.length > 0 && <section className="dash-section"><div className="dash-section-title"><h2>Recently opened</h2><button onClick={() => selectView('Recent boards')}>View all <ArrowUpRight size={15}/></button></div>{cards(recent)}</section>}
