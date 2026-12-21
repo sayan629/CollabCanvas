@@ -20,7 +20,7 @@
 .canvas-holder canvas { display: block; touch-action: none; cursor: crosshair; }
 .canvas-holder canvas[data-tool="hand"] { cursor: grab; }
 .canvas-holder canvas[data-tool="select"] { cursor: default; }
-.canvas-holder canvas[data-tool="eraser"] { cursor: cell; }
+.canvas-holder canvas[data-tool="eraser"] { cursor: url('/eraser-cursor.svg') 8 20, crosshair; }
 .mobile-properties-toggle { display: none; }
 .mock-cursors { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .mock-cursor { position: absolute; left: 0; top: 0; display: flex; align-items: flex-start; filter: drop-shadow(0 2px 3px #11141822); }

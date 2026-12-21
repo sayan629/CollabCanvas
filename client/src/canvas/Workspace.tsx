@@ -30,7 +30,7 @@ const tools: { id: Tool; label: string; icon?: typeof Pen }[] = [
   { id: 'line', label: 'Line' }, { id: 'arrow', label: 'Arrow' }, { id: 'diamond', label: 'Diamond' },
   { id: 'polygon', label: 'Polygon' }, { id: 'text', label: 'Text', icon: Type }, { id: 'sticky', label: 'Sticky note', icon: StickyNote },
 ]
-type Drag = { type: 'pan' | 'draw' | 'move' | 'resize' | 'rotate'; start: { x: number; y: number }; original?: Element; id?: string; ids?: string[]; before: Document; startAngle?: number }
+type Drag = { type: 'pan' | 'draw' | 'move' | 'resize' | 'rotate' | 'erase'; start: { x: number; y: number }; original?: Element; id?: string; ids?: string[]; before: Document; startAngle?: number }
 const isShape = (tool: Tool) => !['select', 'hand', 'pen', 'highlighter', 'eraser', 'text', 'sticky'].includes(tool)
 
 export function Workspace() {
@@ -95,6 +95,7 @@ function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { boar
   const canvas = useRef<HTMLCanvasElement>(null)
   const holder = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
+  const erasePreview = useRef<Document | null>(null)
   const doc = history.present
   const currentDocument = useRef(doc)
   const mounted = useRef(true)
@@ -198,6 +199,22 @@ function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { boar
     const r = event.currentTarget.getBoundingClientRect()
     return { x: event.clientX - r.left, y: event.clientY - r.top }
   }
+  function eraseAlongPath(from: { x: number; y: number }, to: { x: number; y: number }) {
+    const source = erasePreview.current
+    if (!source) return
+    const distance = Math.hypot(to.x - from.x, to.y - from.y) * view.zoom
+    const steps = Math.max(1, Math.ceil(distance / 6))
+    const points = Array.from({ length: steps + 1 }, (_, index) => ({
+      x: from.x + (to.x - from.x) * index / steps,
+      y: from.y + (to.y - from.y) * index / steps,
+    }))
+    const remaining = source.elements.filter(element => !points.some(p => hitTest(element, p, 4 / view.zoom)))
+    if (remaining.length === source.elements.length) return
+    const next = { ...source, elements: remaining }
+    erasePreview.current = next
+    setHistory(history => ({ ...history, present: next }))
+    setSelected(ids => ids.filter(id => remaining.some(element => element.id === id)))
+  }
   function down(event: PointerEvent<HTMLCanvasElement>) {
     if (!board || loadError || !ready) return
     if (event.button !== 0 && event.button !== 1) return
@@ -226,8 +243,9 @@ function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { boar
       return
     }
     if (tool === 'eraser') {
-      const found = [...doc.elements].reverse().find(e => hitTest(e, world, 4 / view.zoom))
-      if (found) apply({ ...doc, elements: doc.elements.filter(e => e.id !== found.id) })
+      drag.current = { type: 'erase', start: world, before: doc }
+      erasePreview.current = doc
+      eraseAlongPath(world, world)
       return
     }
     if (tool === 'text' || tool === 'sticky') {
@@ -250,6 +268,11 @@ function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { boar
     const screen = point(event)
     if (current.type === 'pan') { setView(v => ({ ...v, x: v.x + screen.x - current.start.x, y: v.y + screen.y - current.start.y })); current.start = screen; return }
     const world = screenToWorld(screen, view)
+    if (current.type === 'erase') {
+      eraseAlongPath(current.start, world)
+      current.start = world
+      return
+    }
     if (current.type === 'draw') {
       setHistory(h => ({ ...h, present: { ...h.present, elements: h.present.elements.map(e => e.id !== current.id ? e :
         e.type === 'stroke' ? { ...e, points: [...((e.points?.length ?? 0) >= 5000
@@ -277,11 +300,14 @@ function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { boar
     if (!drag.current) return
     const previous = drag.current.before
     if (drag.current.type !== 'pan') {
-      const next = legacyFixtures ? doc : normalizeDocument(doc)
-      connectionRef.current?.enqueue(next, previous)
-      setHistory(h => ({ ...commit({ ...h, present: previous }, next), future: [] }))
+      const next = drag.current.type === 'erase' ? erasePreview.current ?? doc : legacyFixtures ? doc : normalizeDocument(doc)
+      if (next !== previous) {
+        connectionRef.current?.enqueue(next, previous)
+        setHistory(h => ({ ...commit({ ...h, present: previous }, next), future: [] }))
+      }
     }
     drag.current = null
+    erasePreview.current = null
     if (deferred.current) {
       const latest = connectionRef.current?.document() ?? deferred.current
       deferred.current = null

@@ -32,6 +32,29 @@ async function drawRectangle(page: Page) {
   return { x, y }
 }
 
+test('eraser sweeps across objects and undo restores the whole sweep', async ({ page }) => {
+  await enterBoard(page)
+  const { x, y } = await drawRectangle(page)
+  await page.getByRole('button', { name: 'Rectangle' }).click()
+  await page.mouse.move(x + 170, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 290, y + 80, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await elements(page)).length).toBe(2)
+
+  const eraser = page.getByRole('button', { name: 'Eraser' })
+  await expect(eraser.locator('svg.lucide-eraser')).toHaveCount(1)
+  await eraser.click()
+  await expect(page.getByRole('img', { name: /Whiteboard canvas/ })).toHaveCSS('cursor', /eraser-cursor\.svg/)
+  await page.mouse.move(x + 45, y + 35)
+  await page.mouse.down()
+  await page.mouse.move(x + 230, y + 35, { steps: 2 })
+  await page.mouse.up()
+  await expect.poll(async () => (await elements(page)).length).toBe(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(async () => (await elements(page)).length).toBe(2)
+})
+
 test('drag rotation, undo, redo and reload preserve the shape', async ({ page }) => {
   await enterBoard(page)
   const { x, y } = await drawRectangle(page)
