@@ -20,6 +20,24 @@
 .user-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .sidebar-user .sidebar-identity { flex: 1; }
 .sidebar-user .dash-logout { flex: none; display: grid; place-items: center; padding: 8px; }
+.dash-sidebar { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.dash-sidebar::-webkit-scrollbar { display: none; }
+.dash-brand { position: relative; padding-bottom: 24px; }
+.dash-brand::after { content: ''; position: absolute; bottom: 8px; left: 7px; width: 36px; height: 3px; border-radius: 4px; background: #25C77A; }
+.dash-nav-label { display: flex; align-items: center; gap: 8px; padding-top: 13px; color: var(--muted); }
+.dash-nav-label::after { content: ''; flex: 1; height: 1px; background: var(--border); opacity: .65; }
+.dash-nav { gap: 6px; }
+.dash-nav button { position: relative; min-height: 46px; gap: 12px; border-radius: 11px; transition: background .18s ease, color .18s ease, transform .18s ease; }
+.dash-nav button svg { flex: none; padding: 6px; width: 31px; height: 31px; border-radius: 9px; background: var(--background); }
+.dash-nav button:hover { transform: translateX(2px); }
+.dash-nav .dash-nav-active { background: linear-gradient(100deg, #B7F3D0, #E7FFF2); color: #193B2B; box-shadow: inset 3px 0 #25C77A; }
+.dash-nav .dash-nav-active svg { background: #25C77A; color: #111418; }
+.sidebar-bottom { border: 1px solid var(--border); border-radius: 13px; background: var(--background); padding: 10px 8px; }
+.sidebar-user .user-avatar { width: 38px; height: 38px; box-shadow: 0 0 0 2px #25C77A55; }
+@media (prefers-reduced-motion: reduce) {
+  .dash-nav button { transition: none; }
+  .dash-nav button:hover { transform: none; }
+}
 .dash-theme .button { padding: 8px; }
 .dash-theme .button span { display: none; }
 .mini-avatar { width: 24px; height: 24px; font-size: 11px; }
