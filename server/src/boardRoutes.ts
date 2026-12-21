@@ -2,6 +2,8 @@ import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
 import { type AuthRequest } from './http.js'
 import { boardService } from './boardService.js'
+import { BoardPreference } from './boardModels.js'
+import { User } from './user.js'
 import { boardCreate, boardPatch, objectId, keyId, listQuery, invitationCreate, memberRole,
   mutationHeader, elementCreate, elementChanges, bulkMutation } from './boardValidation.js'
 
@@ -11,14 +13,39 @@ const actor = (req: AuthRequest) => req.identity!.id
 export function boardRoutes(authenticate: RequestHandler) {
   const router = Router()
   router.use(authenticate)
+  async function decorate<T extends { id: string; ownerId: string; members: { userId: string }[] }>(boards: T[], userId: string) {
+    const ids = [...new Set(boards.flatMap(b => [b.ownerId, ...b.members.map(m => m.userId)]))]
+    const [users, preferences] = await Promise.all([
+      User.find({ _id: { $in: ids } }).select('name').lean(),
+      BoardPreference.find({ userId, boardId: { $in: boards.map(b => b.id) } }).lean(),
+    ])
+    const names = new Map(users.map(u => [String(u._id), u.name]))
+    const prefs = new Map(preferences.map(p => [p.boardId, p]))
+    return boards.map(b => ({ ...b, ownerName: names.get(b.ownerId) ?? 'Unknown owner',
+      members: b.members.map(m => ({ ...m, name: names.get(m.userId) ?? 'Member' })),
+      favorite: prefs.get(b.id)?.favorite ?? false, openedAt: prefs.get(b.id)?.openedAt ?? null }))
+  }
   router.get('/boards', async (req, res) => {
-    res.json(await boardService.list(actor(req), listQuery.parse(req.query)))
+    const result = await boardService.list(actor(req), listQuery.parse(req.query))
+    res.json({ ...result, boards: await decorate(result.boards, actor(req)) })
   })
   router.post('/boards', async (req, res) => {
     res.status(201).json({ board: await boardService.create(actor(req), boardCreate.parse(req.body)) })
   })
   router.get('/boards/:boardId', async (req, res) => {
-    res.json({ board: await boardService.get(boardId(req), actor(req)) })
+    const [board] = await decorate([await boardService.get(boardId(req), actor(req))], actor(req))
+    res.json({ board })
+  })
+  router.patch('/boards/:boardId/preference', async (req, res) => {
+    const id = boardId(req)
+    await boardService.get(id, actor(req))
+    const input = z.strictObject({ favorite: z.boolean().optional(), opened: z.literal(true).optional() })
+      .refine(v => Object.keys(v).length > 0).parse(req.body)
+    await BoardPreference.findOneAndUpdate({ userId: actor(req), boardId: id }, {
+      ...(input.favorite === undefined ? {} : { favorite: input.favorite }),
+      ...(input.opened ? { openedAt: new Date() } : {}),
+    }, { upsert: true, setDefaultsOnInsert: true })
+    res.json({ success: true })
   })
   router.patch('/boards/:boardId', async (req, res) => {
     res.json({ board: await boardService.update(boardId(req), actor(req), boardPatch.parse(req.body)) })

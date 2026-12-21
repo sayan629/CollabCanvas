@@ -205,7 +205,8 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
         requireJoined(data.boardId)
         const c = rooms.get(data.boardId)!.get(socket.id)!
         if (Date.now() - c.lastCursor < 100) return { throttled: true }
-        await boardService.get(data.boardId, identity.id)
+        // Membership changes and revocation share this lock and update the room.
+        // Cursor traffic does not need a database round trip for each movement.
         c.lastCursor = Date.now()
         broadcast(data.boardId, 'cursor:updated', { boardId: data.boardId, userId: identity.id, x: data.x, y: data.y }, identity.id)
         return { throttled: false }
@@ -216,7 +217,6 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
       requireJoined(data.boardId)
       return withBoardLock(data.boardId, async () => {
         requireJoined(data.boardId)
-        await boardService.get(data.boardId, identity.id)
         rooms.get(data.boardId)!.get(socket.id)!.presence = data.presence
         publishUsers(data.boardId)
         return { presence: data.presence }

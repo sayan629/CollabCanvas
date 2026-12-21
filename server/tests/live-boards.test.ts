@@ -135,12 +135,17 @@ test('live Atlas board permissions, transactions, invitations and persistence', 
       const port = address.port
       await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()))
       const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
-        env: { ...process.env, MONGODB_URI: uri.toString(), PORT: String(port), NODE_ENV: 'test' }, stdio: 'ignore',
+        env: { ...process.env, MONGODB_URI: uri.toString(), PORT: String(port), NODE_ENV: 'test' }, stdio: ['ignore', 'ignore', 'pipe'],
+      })
+      let startupDiagnostic = ''
+      child.stderr?.on('data', (chunk: Buffer) => {
+        const match = /Backend startup failed \([A-Za-z]+\)/.exec(chunk.toString())
+        if (match) startupDiagnostic = match[0]
       })
       try {
         const base = 'http://127.0.0.1:' + port
         for (let i = 0; i < 400; i++) {
-          if (child.exitCode !== null || child.signalCode !== null) throw new Error('Backend exited during startup')
+          if (child.exitCode !== null || child.signalCode !== null) throw new Error('Backend exited during startup. ' + startupDiagnostic)
           try {
             if ((await fetch(base + '/api/health')).ok) {
               const response = await fetch(base + path + '/elements', { headers: { Cookie: owner.cookie } })

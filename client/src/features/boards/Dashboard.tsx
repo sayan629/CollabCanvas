@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowUpRight, Check, Clock, FolderOpen, LayoutGrid, LogOut, Menu, MoreHorizontal, Plus, Search, Star, Users, X } from 'lucide-react'
 import { Brand } from '../Landing'
@@ -46,6 +46,7 @@ export function Dashboard() {
   const user = useAuth(s => s.user)!
   const logout = useAuth(s => s.logout)
   const navigate = useNavigate()
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const rawView = params.get('view')
   const view: BoardFilter = filters.find(f => f === rawView) ?? 'All boards'
@@ -58,7 +59,7 @@ export function Dashboard() {
   const [dialog, setDialog] = useState<BoardDialogMode | null>(null)
   const [drawer, setDrawer] = useState(false)
   const sidebar = useRef<HTMLElement>(null)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<string>((location.state as { notice?: string } | null)?.notice ?? '')
   const reduced = useReducedMotion()
   useEffect(() => {
     if (!drawer) return
@@ -79,16 +80,17 @@ export function Dashboard() {
     document.addEventListener('keydown', onKey)
     return () => { cancelAnimationFrame(frame); window.clearTimeout(retry); document.removeEventListener('keydown', onKey); previous?.focus() }
   }, [drawer])
-  const refresh = useCallback(() => {
-    try { setBoards(boardRepository.getBoards(user)); setError('') }
+  const refresh = useCallback(async () => {
+    try { setBoards(await boardRepository.getBoards(user)); setError('') }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not load boards.') }
     setLoading(false)
   }, [user])
   useEffect(() => {
-    const frame = requestAnimationFrame(refresh)
-    const onStorage = () => refresh()
+    const onStorage = () => { void refresh() }
+    const frame = requestAnimationFrame(onStorage)
+    const timer = window.setInterval(() => { if (!document.hidden) onStorage() }, 15000)
     window.addEventListener('storage', onStorage)
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('storage', onStorage) }
+    return () => { cancelAnimationFrame(frame); clearInterval(timer); window.removeEventListener('storage', onStorage) }
   }, [refresh])
   useEffect(() => {
     if (!toast) return
@@ -99,35 +101,38 @@ export function Dashboard() {
     setParams(next === 'Overview' ? {} : { view: next })
     setQuery(''); setDrawer(false)
   }
-  function open(board: Board) {
-    try { boardRepository.markOpened(user, board.id); navigate('/boards/' + board.id) }
+  async function open(board: Board) {
+    try { await boardRepository.markOpened(user, board.id); navigate('/boards/' + board.id) }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not open board.') }
   }
-  function action(type: 'rename' | 'delete' | 'duplicate' | 'favorite', board: Board) {
+  async function action(type: 'rename' | 'delete' | 'duplicate' | 'favorite', board: Board) {
     if (type === 'rename' || type === 'delete') { setDialog({ type, board }); return }
     try {
-      if (type === 'duplicate') { boardRepository.duplicateBoard(user, board.id); setToast('Board duplicated.') }
-      else { boardRepository.toggleFavorite(user, board.id); setToast(board.favorite ? 'Removed from favorites.' : 'Added to favorites.') }
-      refresh()
+      if (type === 'duplicate') { await boardRepository.duplicateBoard(user, board.id); setToast('Board duplicated.') }
+      else { await boardRepository.toggleFavorite(user, board.id, !board.favorite); setToast(board.favorite ? 'Removed from favorites.' : 'Added to favorites.') }
+      await refresh()
     } catch (err) { setError(err instanceof Error ? err.message : 'Board action failed.') }
   }
-  function submit(input: BoardInput) {
+  async function submit(input: BoardInput) {
     if (!dialog) return
     if (dialog.type === 'create') {
-      const board = boardRepository.createBoard(user, input)
+      const board = await boardRepository.createBoard(user, input)
       setDialog(null); navigate('/boards/' + board.id, { state: { notice: 'Board created.' } }); return
     }
-    if (dialog.type === 'rename') boardRepository.renameBoard(user, dialog.board.id, input.title)
-    else boardRepository.deleteBoard(user, dialog.board.id)
+    if (dialog.type === 'rename') await boardRepository.renameBoard(user, dialog.board.id, input.title)
+    else await boardRepository.deleteBoard(user, dialog.board.id)
     setToast(dialog.type === 'rename' ? 'Board renamed.' : 'Board deleted.')
-    setDialog(null); refresh()
+    setDialog(null); await refresh()
   }
   const visible = boardRepository.searchBoards(boards, query, view, sort)
   const recent = boardRepository.searchBoards(boards, '', 'Recent boards', 'Recently modified').slice(0, 3)
   const nav = <><button aria-label="Overview" title="Overview" className={overview ? 'dash-nav-active' : ''} onClick={() => selectView('Overview')}><LayoutGrid size={18}/><span>Overview</span></button>
     {filters.slice(1).map((item, i) => { const Icon = navIcons[i + 1]; return <button key={item} aria-label={item} title={item} className={!overview && view === item ? 'dash-nav-active' : ''}
       onClick={() => selectView(item)}><Icon size={18}/><span>{item}</span></button> })}</>
-  function signOut() { logout(); navigate('/', { replace: true }) }
+  async function signOut() {
+    try { await logout(); navigate('/', { replace: true }) }
+    catch { setError('Log out failed. Check your connection and retry.') }
+  }
   const cards = (items: Board[]) => <div className="board-grid">{items.map(board => <BoardCard key={board.id} board={board} open={() => open(board)} action={action}/>)}</div>
   return <div className="dashboard">
     {drawer && <div className="drawer-scrim" onClick={() => setDrawer(false)} />}
@@ -151,7 +156,7 @@ export function Dashboard() {
       <motion.div className="dash-content" initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25 }}>
         {overview && !query && <section className="dash-welcome"><div><div className="landing-kicker">YOUR CREATIVE WORKSPACE</div><h1>Welcome, {user.name}.</h1><p>Pick up an idea or start a fresh board.</p></div>
           <div className="welcome-art" aria-hidden="true"><BoardArtwork board={{ background: 'carbon', artwork: 'orbit' }}/></div></section>}
-        {error && <div className="dash-error" role="alert">{error} <button onClick={refresh}>Retry</button></div>}
+        {error && <div className="dash-error" role="alert">{error} <button onClick={() => void refresh()}>Retry</button></div>}
         {loading ? <p role="status">Loading boards…</p> : <>
           {overview && !query && recent.length > 0 && <section className="dash-section"><div className="dash-section-title"><h2>Recently opened</h2><button onClick={() => selectView('Recent boards')}>View all <ArrowUpRight size={15}/></button></div>{cards(recent)}</section>}
           <section className="dash-section"><div className="dash-section-title"><h2>{query ? 'Search results' : overview ? 'All boards' : view}</h2>

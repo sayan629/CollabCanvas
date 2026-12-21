@@ -1,5 +1,6 @@
 import mongoose, { type ClientSession, type HydratedDocument } from 'mongoose'
 import { createHash, randomBytes } from 'node:crypto'
+import { performance } from 'node:perf_hooks'
 import { Board, BoardElement, Invitation, MutationReceipt, type BoardRecord, type Role } from './boardModels.js'
 import { ApiError } from './http.js'
 import { elementData, bulkMutation, objectId, type ElementOperation, listQuery, boardCreate, boardPatch, invitationCreate } from './boardValidation.js'
@@ -24,13 +25,17 @@ export function requireRole(board: Pick<BoardRecord, 'ownerId' | 'members'>, act
 }
 const everyone: Role[] = ['owner', 'editor', 'viewer']
 const writers: Role[] = ['owner', 'editor']
-async function transaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+async function transaction<T>(work: (session: ClientSession) => Promise<T>, measure = false): Promise<T> {
   const session = await mongoose.startSession()
   try {
     let result!: T
-    await session.withTransaction(async () => { result = await work(session) }, {
+    const start = performance.now()
+    let workDone = start
+    await session.withTransaction(async () => { result = await work(session); workDone = performance.now() }, {
       readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' },
     })
+    if (measure && process.env.NODE_ENV === 'test' && process.env.COLLABCANVAS_MEASURE === '1')
+      console.log('MUTATION_DB_TIMING ' + JSON.stringify({ workMs: workDone - start, commitMs: performance.now() - workDone }))
     return result
   } finally { await session.endSession() }
 }
@@ -142,21 +147,37 @@ const boardOperations = {
     input = bulkMutation.parse(input)
     const fingerprint = hash(JSON.stringify(input))
     return transaction(async session => {
-      const { board } = await access(id, actor, writers, session)
       const receipt = await MutationReceipt.findOne({ boardId: id, operationId: input.operationId }).session(session)
       if (receipt) {
+        await access(id, actor, writers, session)
         if (receipt.actorId !== actor || receipt.fingerprint !== fingerprint) throw conflict('Operation ID was already used.')
         return { revision: receipt.revision, duplicate: true }
       }
-      if (board.revision !== input.revision) throw conflict('Board revision is stale. Fetch a new snapshot.')
+      // Check access and advance the revision in one write. The transaction rolls
+      // this back if any element or receipt operation fails.
+      const board = await Board.findOneAndUpdate({
+        _id: id, revision: input.revision,
+        $or: [{ ownerId: actor }, { members: { $elemMatch: { userId: actor, role: 'editor' } } }],
+      }, { $inc: { revision: 1 } }, { session, returnDocument: 'after' })
+      if (!board) {
+        await access(id, actor, writers, session)
+        throw conflict('Board revision is stale. Fetch a new snapshot.')
+      }
       let elementCount = input.operations.some(op => op.type === 'create')
         ? await BoardElement.countDocuments({ boardId: id }).session(session) : 0
-      for (const op of input.operations) {
+      for (let index = 0; index < input.operations.length; index++) {
+        const op = input.operations[index]
         if (op.type === 'create') {
-          if (elementCount >= 10000) throw conflict('Board element limit reached.')
-          await linkImage(id, op.element.id, op.element.data, session)
-          await BoardElement.create([{ boardId: id, elementId: op.element.id, data: op.element.data, createdBy: actor, updatedBy: actor }], { session })
-          elementCount++
+          const creates = [op]
+          while (input.operations[index + 1]?.type === 'create') {
+            const next = input.operations[++index]
+            if (next.type === 'create') creates.push(next)
+          }
+          if (elementCount + creates.length > 10000) throw conflict('Board element limit reached.')
+          for (const item of creates) await linkImage(id, item.element.id, item.element.data, session)
+          await BoardElement.insertMany(creates.map(item => ({ boardId: id, elementId: item.element.id,
+            data: item.element.data, createdBy: actor, updatedBy: actor })), { session })
+          elementCount += creates.length
         } else {
           const element = await BoardElement.findOne({ boardId: id, elementId: op.elementId }).session(session)
           if (!element) throw missing()
@@ -176,10 +197,9 @@ const boardOperations = {
           }
         }
       }
-      await touch(board, session)
       await MutationReceipt.create([{ boardId: id, operationId: input.operationId, actorId: actor, fingerprint, revision: board.revision }], { session })
       return { revision: board.revision, duplicate: false }
-    }).catch((error: unknown) => {
+    }, true).catch((error: unknown) => {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000)
         throw conflict('Element or operation ID already exists.')
       throw error

@@ -11,8 +11,13 @@ function diff(before: Document, after: Document): Change[] {
   const next = new Map(after.elements.map(element => [element.id, element]))
   return [...new Set([...old.keys(), ...next.keys()])].flatMap(id => {
     const previous = old.get(id), current = next.get(id)
-    return JSON.stringify(previous) === JSON.stringify(current) ? [] : [{ id, before: previous, after: current }]
+    return same(previous, current) ? [] : [{ id, before: previous, after: current }]
   })
+}
+function same(a?: Element, b?: Element) {
+  if (!a || !b) return a === b
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])] as (keyof Element)[]
+  return keys.every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]))
 }
 function patch(document: Document, changes: Change[], side: 'before' | 'after'): Document {
   const updates = new Map(changes.map(change => [change.id, change[side]]))

@@ -141,7 +141,10 @@ export function Landing() {
     </main>
     <footer className="landing-footer"><div><Brand/><p>Visual collaboration for curious teams.</p></div><nav aria-label="Footer navigation"><a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="/design-system">Design system</a></nav><span>Â© CollabCanvas</span></footer>
     {auth && !user && <AuthDialog key={auth} mode={auth} close={() => setAuth(null)} change={setAuth}
-      success={() => navigate('/dashboard', { replace: true })}/>}
+      success={() => {
+        const destination = params.get('returnTo')
+        navigate(destination && /^\/join\/[A-Za-z0-9_-]{43}$/.test(destination) ? destination : '/dashboard', { replace: true })
+      }}/>}
   </div>
 }
 

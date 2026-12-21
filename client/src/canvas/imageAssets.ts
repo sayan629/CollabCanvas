@@ -20,7 +20,8 @@ export class ImageAssetCache {
   private images = new Map<string, ImageBitmap | null>()
   private pending = new Map<string, Promise<void>>()
   private disposed = false
-  constructor(private userId: string, private boardId: string, private changed: () => void) {}
+  constructor(private userId: string, private boardId: string, private changed: () => void,
+    private load?: (assetId: string) => Promise<Blob>) {}
   activate() { this.disposed = false }
   get(assetId: string) { return this.images.get(assetId) }
   async ensure(assetId: string) {
@@ -29,7 +30,7 @@ export class ImageAssetCache {
     if (existing) return existing
     const task = (async () => {
       try {
-        const blob = await indexedBoardStorage.getImage(this.userId, this.boardId, assetId)
+        const blob = this.load ? await this.load(assetId) : await indexedBoardStorage.getImage(this.userId, this.boardId, assetId)
         if (!blob) { this.images.set(assetId, null); return }
         const bitmap = await createImageBitmap(blob)
         if (this.disposed) bitmap.close()

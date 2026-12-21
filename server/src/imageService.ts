@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import sharp from 'sharp'
 import { pipeline } from 'node:stream/promises'
@@ -65,7 +65,7 @@ export async function inspectImage(path: string, name: string, mime: string, siz
     const metadata = await decoder.metadata()
     if (metadata.format !== signature || !metadata.width || !metadata.height || (metadata.pages ?? 1) > 1) throw invalid()
     await decoder.stats()
-    return { ...fields, width: metadata.width, height: metadata.height, size }
+    return { ...fields, width: metadata.width, height: metadata.height, size, contentHash: createHash('sha256').update(bytes).digest('hex') }
   } catch { throw invalid() }
 }
 function view(asset: { _id: unknown; boardId: string; uploadedBy: string; name: string; mimeType: string; size: number; width: number; height: number; createdAt: Date }) {
@@ -79,12 +79,20 @@ export async function imageBoardAccess(boardId: string, actor: string, write = f
 }
 export function imageService(storage: ImageStorage) {
   return {
-    async upload(boardId: string, actor: string, stageId: string, name: string, mime: string, size: number) {
+    async upload(boardId: string, actor: string, stageId: string, name: string, mime: string, size: number, uploadKey?: string) {
       const info = await inspectImage(storage.stagePath(stageId), name, mime, size)
       return withBoardLock(boardId, async () => {
         await imageBoardAccess(boardId, actor, true)
+        if (uploadKey) {
+          const existing = await ImageAsset.findOne({ boardId, uploadedBy: actor, uploadKey }).select('+contentHash')
+          if (existing) {
+            if (existing.state !== 'ready' || existing.contentHash !== info.contentHash)
+              throw new ApiError(409, 'UPLOAD_CONFLICT', 'This upload ID is already in use.')
+            return view(existing)
+          }
+        }
         const storageId = randomUUID()
-        const asset = await ImageAsset.create({ ...info, boardId, uploadedBy: actor, storageId, state: 'staging' })
+        const asset = await ImageAsset.create({ ...info, ...(uploadKey ? { uploadKey } : {}), boardId, uploadedBy: actor, storageId, state: 'staging' })
         try { await storage.promote(stageId, storageId) }
         catch (error) {
           await ImageAsset.deleteOne({ _id: asset._id, state: 'staging' }).catch(() => console.error('Staged image metadata cleanup failed.'))

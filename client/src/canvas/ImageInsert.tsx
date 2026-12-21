@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import { previewImage } from './imageAssets'
 
 type Preview = { name: string; width: number; height: number; url: string }
-export function ImageInsert({ onClose, onPlace }: { onClose: () => void; onPlace: (blob: Blob, preview: Preview) => Promise<void> }) {
+export function ImageInsert({ onClose, onPlace, progress }: { onClose: () => void; onPlace: (blob: Blob, preview: Preview) => Promise<void>; progress?: number }) {
   const file = useRef<Blob | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [error, setError] = useState('')
@@ -42,9 +42,9 @@ export function ImageInsert({ onClose, onPlace }: { onClose: () => void; onPlace
   }
   return <dialog ref={dialog} className="image-dialog" aria-label="Insert local image" onCancel={event => { event.preventDefault(); onClose() }}>
     <div className="collab-dialog-title"><div><small>LOCAL IMAGE</small><h2>Place an image</h2></div><button autoFocus aria-label="Close image dialog" onClick={onClose}><X size={18}/></button></div>
-    <p>PNG, JPEG or WEBP · up to 10 MB. The image stays in this browser preview.</p>
+    <p>PNG, JPEG or WEBP · up to 10 MB.{progress === undefined ? ' The image stays in this browser preview.' : ''}</p>
     <label>Choose image <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => void choose(event.target.files?.[0])}/></label>
-    {loading && <p role="status">Processing image…</p>}
+    {loading && <p role="status">{progress === undefined ? 'Processing image…' : `Uploading image · ${progress}%`}</p>}
     {error && <p role="alert">{error}</p>}
     {preview && <div className="image-preview"><img src={preview.url} alt={`Preview of ${preview.name}`}/><strong>{preview.name}</strong><span>{preview.width} × {preview.height} pixels</span></div>}
     <button className="image-place" disabled={!preview || loading} onClick={() => void place()}>Place on canvas</button>

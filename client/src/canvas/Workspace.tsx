@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type WheelEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowLeft, Copy, Eraser, Hand, Highlighter, ImagePlus, MousePointer2, Pen, Redo2, SlidersHorizontal, StickyNote, Trash2, Type, Undo2, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react'
 import { useAuth } from '../store/auth'
@@ -16,6 +16,10 @@ import { MockCollaboration } from './collaboration'
 import { CollaborationControls, CollaboratorCursors } from './collaborationUI'
 import { applyRemote, commit, createHistory, redo, undo, type History } from './history'
 import { render } from './render'
+import { legacyFixtures } from '../services/api'
+import { deleteImage, readImage, uploadImage } from '../services/images'
+import { BoardConnection, normalizeDocument } from './boardConnection'
+import { LiveCollaborationControls, LiveCursors, LiveStatus } from './liveCollaborationUI'
 import './workspace.css'
 
 const tools: { id: Tool; label: string; icon?: typeof Pen }[] = [
@@ -32,14 +36,41 @@ const isShape = (tool: Tool) => !['select', 'hand', 'pen', 'highlighter', 'erase
 export function Workspace() {
   const { id = '' } = useParams()
   const user = useAuth(s => s.user)!
+  const navigate = useNavigate()
+  const [board, setBoard] = useState<Board | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    void boardRepository.getBoardById(user, id).then(result => {
+      if (active) { if (result) setBoard(result); else setError('Board unavailable.') }
+    }).catch(e => { if (active) setError(e instanceof Error ? e.message : 'Board unavailable.') })
+    return () => { active = false }
+  }, [id, user, attempt])
+  const role = useCallback((next: Board['role']) => setBoard(b => b ? { ...b, role: next } : b), [])
+  const revoked = useCallback(() => navigate('/dashboard', { replace: true, state: { notice: 'Board access was revoked.' } }), [navigate])
+  const refreshBoard = useCallback(() => {
+    void boardRepository.getBoardById(user, id).then(b => { if (b) setBoard(b) }).catch(() => {})
+  }, [user, id])
+  if (error) return <main className="workspace-missing"><Link to="/dashboard">← Back to workspace</Link><h1>Board unavailable</h1><p role="alert">{error}</p><button onClick={() => { setError(''); setAttempt(a => a + 1) }}>Retry</button></main>
+  if (!board) return <p role="status">Loading board…</p>
+  return <CanvasWorkspace key={id} board={board} onRole={role} onRevoked={revoked} onMetadataChanged={refreshBoard}/>
+}
+
+function CanvasWorkspace({ board, onRole, onRevoked, onMetadataChanged }: { board: Board; onRole: (role: Board['role']) => void; onRevoked: () => void; onMetadataChanged: () => void }) {
+  const { id = '' } = useParams()
+  const user = useAuth(s => s.user)!
   const theme = useTheme(s => s.theme)
-  let board: Board | undefined
-  try { board = boardRepository.getBoardById(user, id) } catch { /* Show recovery state below. */ }
   const boardExists = Boolean(board)
-  const editable = board ? boardPermissions(board.role).editCanvas : false
-  const [collaboration] = useState(() => board ? new MockCollaboration(board, user) : null)
+  const [networkState, setNetworkState] = useState('connecting')
+  const editable = boardPermissions(board.role).editCanvas && (legacyFixtures || (networkState !== 'conflict' && networkState !== 'revoked'))
+  const [collaboration] = useState(() => legacyFixtures ? new MockCollaboration(board, user) : null)
+  const [connection, setConnection] = useState<BoardConnection | null>(null)
+  const connectionRef = useRef<BoardConnection | null>(null)
+  const deferred = useRef<Document | null>(null)
+  const [uploadProgress, setUploadProgress] = useState(0)
   const [initial] = useState(() => {
-    try { return { history: createHistory(localCanvasStorage.load(user.id, id)), error: '' } }
+    try { return { history: createHistory(legacyFixtures ? localCanvasStorage.load(user.id, id) : { version: 1, elements: [] }), error: '' } }
     catch (error) { return { history: createHistory({ version: 1, elements: [] }), error: error instanceof Error ? error.message : 'Canvas unavailable.' } }
   })
   const [history, setHistory] = useState<History>(initial.history)
@@ -59,25 +90,50 @@ export function Workspace() {
   const [insertingImage, setInsertingImage] = useState(false)
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [renderVersion, setRenderVersion] = useState(0)
-  const imageCache = useMemo(() => new ImageAssetCache(user.id, id, () => setRenderVersion(value => value + 1)), [user.id, id])
+  const imageCache = useMemo(() => new ImageAssetCache(user.id, id, () => setRenderVersion(value => value + 1),
+    legacyFixtures ? undefined : assetId => readImage(id, assetId)), [user.id, id])
   const canvas = useRef<HTMLCanvasElement>(null)
   const holder = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
   const doc = history.present
+  const currentDocument = useRef(doc)
+  const mounted = useRef(true)
+  useEffect(() => { currentDocument.current = doc }, [doc])
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const lastSaved = useRef<Document | null>(null)
   const visibleSaveStatus = doc !== savedDocument && saveStatus === 'Saved locally' ? 'Saving locally…' : saveStatus
   const documentForExit = useRef(doc)
   useEffect(() => { documentForExit.current = doc }, [doc])
   useEffect(() => () => {
-    if (ready && !loadError && documentForExit.current !== lastSaved.current)
+    if (legacyFixtures && ready && !loadError && documentForExit.current !== lastSaved.current)
       void indexedBoardStorage.save(user.id, id, documentForExit.current).catch(() => undefined)
   }, [ready, loadError, user.id, id])
   const objectOptions = useMemo(() => doc.elements.map((element, index) => <option key={element.id} value={element.id}>{elementLabel(element, index)}</option>), [doc.elements])
   const selectedElement = doc.elements.find(e => selected.includes(e.id))
   const missingImages = doc.elements.filter(element => element.type === 'image' && element.assetId && imageCache.get(element.assetId) === null).length
   const selectedIndex = selectedElement ? doc.elements.findIndex(e => e.id === selectedElement.id) : -1
-  const apply = useCallback((next: Document) => setHistory(h => commit(h, next)), [])
+  const apply = (next: Document) => {
+    connectionRef.current?.enqueue(next, doc)
+    setHistory(h => commit(h, next))
+  }
+  function travel(direction: 'undo' | 'redo') {
+    const next = direction === 'undo' ? undo(history) : redo(history)
+    connectionRef.current?.enqueue(next.present, doc)
+    setHistory(next)
+  }
   useEffect(() => {
+    if (legacyFixtures) return
+    const session = new BoardConnection(id, user.id, (document, initialLoad) => {
+      if (drag.current) { deferred.current = document; return }
+      setHistory(h => initialLoad ? createHistory(document) : applyRemote(h, document))
+      setReady(true); setSavedDocument(document)
+    }, onRole, onRevoked, onMetadataChanged)
+    connectionRef.current = session; setConnection(session); session.start()
+    const unsubscribe = session.subscribe(() => setNetworkState(session.snapshot()))
+    return () => { unsubscribe(); session.stop(); connectionRef.current = null }
+  }, [id, user.id, onRole, onRevoked, onMetadataChanged])
+  useEffect(() => {
+    if (!legacyFixtures) return
     let active = true
     void indexedBoardStorage.load(user.id, id).then(document => {
       if (!active) return
@@ -105,6 +161,7 @@ export function Workspace() {
     })
   }, [collaboration, id])
   useEffect(() => {
+    if (!legacyFixtures) return
     if (loadError || !boardExists || !ready || history.present === lastSaved.current) return
     const timer = window.setTimeout(() => {
       setSaveStatus('Saving locally…')
@@ -187,13 +244,18 @@ export function Workspace() {
   }
   function move(event: PointerEvent<HTMLCanvasElement>) {
     const current = drag.current
+    const worldCursor = screenToWorld(point(event), view)
+    connectionRef.current?.cursor(worldCursor.x, worldCursor.y)
     if (!current) return
     const screen = point(event)
     if (current.type === 'pan') { setView(v => ({ ...v, x: v.x + screen.x - current.start.x, y: v.y + screen.y - current.start.y })); current.start = screen; return }
     const world = screenToWorld(screen, view)
     if (current.type === 'draw') {
       setHistory(h => ({ ...h, present: { ...h.present, elements: h.present.elements.map(e => e.id !== current.id ? e :
-        e.type === 'stroke' ? { ...e, points: [...(e.points ?? []), world] } : { ...e, w: world.x - current.start.x, h: world.y - current.start.y }) } }))
+        e.type === 'stroke' ? { ...e, points: [...((e.points?.length ?? 0) >= 5000
+          ? e.points!.filter((_, index) => index % 2 === 0) : e.points ?? []),
+          { x: Math.round(world.x * 100) / 100, y: Math.round(world.y * 100) / 100 }] }
+          : { ...e, w: world.x - current.start.x, h: world.y - current.start.y }) } }))
     } else if (current.original) {
       const dx = world.x - current.start.x, dy = world.y - current.start.y
       setHistory(h => ({ ...h, present: { ...h.present, elements: current.before.elements.map(e => {
@@ -214,8 +276,17 @@ export function Workspace() {
   function up() {
     if (!drag.current) return
     const previous = drag.current.before
-    if (drag.current.type !== 'pan') setHistory(h => ({ ...commit({ ...h, present: previous }, h.present), future: [] }))
+    if (drag.current.type !== 'pan') {
+      const next = legacyFixtures ? doc : normalizeDocument(doc)
+      connectionRef.current?.enqueue(next, previous)
+      setHistory(h => ({ ...commit({ ...h, present: previous }, next), future: [] }))
+    }
     drag.current = null
+    if (deferred.current) {
+      const latest = connectionRef.current?.document() ?? deferred.current
+      deferred.current = null
+      setHistory(h => applyRemote(h, latest))
+    }
   }
   function wheel(event: WheelEvent<HTMLDivElement>) {
     event.preventDefault()
@@ -251,14 +322,23 @@ export function Workspace() {
   }
   async function placeImage(blob: Blob, preview: { name: string; width: number; height: number }) {
     if (!editable || !ready) throw new Error('This board is not editable.')
-    const assetId = crypto.randomUUID()
-    await indexedBoardStorage.putImage(user.id, id, assetId, blob)
-    const scale = Math.min(1, 320 / preview.width, 240 / preview.height)
-    const w = preview.width * scale, h = preview.height * scale
+    const uploaded = legacyFixtures ? null : await uploadImage(id, blob, preview.name, setUploadProgress)
+    const assetId = uploaded?.id ?? crypto.randomUUID()
+    if (!mounted.current) {
+      if (uploaded) await deleteImage(id, assetId).catch(() => {})
+      throw new Error('Board closed before image placement.')
+    }
+    if (legacyFixtures) await indexedBoardStorage.putImage(user.id, id, assetId, blob)
+    const intrinsicWidth = uploaded?.width ?? preview.width, intrinsicHeight = uploaded?.height ?? preview.height
+    const scale = Math.min(1, 320 / intrinsicWidth, 240 / intrinsicHeight)
+    const w = intrinsicWidth * scale, h = intrinsicHeight * scale
     const center = screenToWorld({ x: (holder.current?.clientWidth ?? 800) / 2, y: (holder.current?.clientHeight ?? 600) / 2 }, view)
     const image = newElement('image', center.x - w / 2, center.y - h / 2, { w, h, assetId, alt: preview.name,
-      intrinsicWidth: preview.width, intrinsicHeight: preview.height, fill: 'transparent' })
-    apply({ ...doc, elements: [...doc.elements, image] }); setSelected([image.id]); setTool('select')
+      intrinsicWidth, intrinsicHeight, fill: 'transparent' })
+    const latest = currentDocument.current
+    const next = { ...latest, elements: [...latest.elements, image] }
+    connectionRef.current?.enqueue(next, latest)
+    setHistory(h => commit(h, next)); setSelected([image.id]); setTool('select')
   }
   function simulateRemoteEdit() {
     const target = selectedElement ?? doc.elements[0]
@@ -271,7 +351,7 @@ export function Workspace() {
       if (event.key === 'Escape') { setSelected([]); setTool('select') }
       if (!editable) return
       if ((event.key === 'Delete' || event.key === 'Backspace') && selected.length) { event.preventDefault(); deleteSelected() }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); setHistory(h => event.shiftKey ? redo(h) : undo(h)) }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); travel(event.shiftKey ? 'redo' : 'undo') }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicateSelected() }
       if (target === canvas.current && selected.length && /^Arrow(Left|Right|Up|Down)$/.test(event.key)) {
         event.preventDefault()
@@ -284,14 +364,14 @@ export function Workspace() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  if (!board) return <main className="workspace-missing"><Link to="/dashboard">← Back to workspace</Link><h1>Board unavailable</h1><p>This board was not found in your workspace.</p></main>
   return <div className="workspace">
     <header className="workspace-top"><Link to="/dashboard" aria-label="Back to workspace"><ArrowLeft size={20}/></Link><h1>{board.title}</h1>
-      <span className="workspace-status" role="status">{loadError || visibleSaveStatus}</span><span className="role-label">{board.role}</span>
+      <span className="workspace-status" role="status">{loadError || (connection ? <LiveStatus connection={connection}/> : visibleSaveStatus)}</span><span className="role-label">{board.role}</span>
       {collaboration && <CollaborationControls adapter={collaboration} board={board} onRemoteEdit={simulateRemoteEdit}/>}
+      {connection && <LiveCollaborationControls connection={connection} board={board}/>}
       {editable && <button onClick={() => setInsertingImage(true)} disabled={!ready || !!loadError} aria-label="Insert image"><ImagePlus size={18}/></button>}
-      <button onClick={() => setHistory(h => undo(h))} disabled={!editable || !ready || !!loadError || !history.past.length} aria-label="Undo"><Undo2 size={18}/></button>
-      <button onClick={() => setHistory(h => redo(h))} disabled={!editable || !ready || !!loadError || !history.future.length} aria-label="Redo"><Redo2 size={18}/></button>
+      <button onClick={() => travel('undo')} disabled={!editable || !ready || !!loadError || !history.past.length} aria-label="Undo"><Undo2 size={18}/></button>
+      <button onClick={() => travel('redo')} disabled={!editable || !ready || !!loadError || !history.future.length} aria-label="Redo"><Redo2 size={18}/></button>
     </header>
     <div className="workspace-body">
       <nav className="workspace-tools" aria-label="Drawing tools">{tools.map(item => {
@@ -309,6 +389,7 @@ export function Workspace() {
             if (found) { setSelected([found.id]); setEditing(found.id) }
           }}/>
         {collaboration && <CollaboratorCursors adapter={collaboration} view={view}/>}
+        {connection && <LiveCursors connection={connection} view={view}/>}
         {!doc.elements.length && <div className="canvas-hint">Choose a tool to start drawing</div>}
         {missingImages > 0 && <div className="canvas-image-warning" role="alert">{missingImages} local image{missingImages === 1 ? '' : 's'} could not be loaded. The canvas document was preserved.</div>}
         <div className="canvas-zoom"><button aria-label="Zoom out" onClick={() => setView(v => ({ ...v, zoom: Math.max(.2, v.zoom / 1.2) }))}><ZoomOut size={17}/></button>
@@ -350,6 +431,6 @@ export function Workspace() {
         <div><button type="button" onClick={() => setEditing(null)}>Cancel</button><button type="submit">Save text</button></div>
       </form></dialog>
     })()}
-    {insertingImage && <ImageInsert onClose={() => setInsertingImage(false)} onPlace={placeImage}/>}
+    {insertingImage && <ImageInsert onClose={() => { setInsertingImage(false); setUploadProgress(0) }} onPlace={placeImage} progress={legacyFixtures ? undefined : uploadProgress}/>}
   </div>
 }

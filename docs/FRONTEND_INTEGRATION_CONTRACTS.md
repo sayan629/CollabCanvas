@@ -122,3 +122,17 @@ PNG, JPEG and WEBP are accepted up to 10 MiB (10,485,760 bytes). The server chec
 Owners and Editors can upload. Viewers can read images associated with their boards. A copied board can read images it references. Deletion requires the original board's Owner or the uploading Editor, and no board may still reference the image. An image in use returns 409. Invalid files and IDs return 400, missing authentication 401, insufficient permission 403, inaccessible resources 404, oversized requests 413 and rate limits 429. Unexpected storage or database errors return 500.
 
 Phase 10 should upload the file before placing the image element, fetch image bytes with credentials, and retain the returned asset ID. Remove all board references before requesting deletion. Handle a failed placement by offering deletion of the unused upload.
+
+## Phase 10 integration
+
+The application now uses the HTTP and Socket.IO contracts below by default. Earlier preview adapter descriptions document the legacy test fixtures.
+
+The client restores the cookie session through `GET /api/auth/me`. Login accepts an optional `remember` boolean. When false, the server issues a browser-session cookie. No application token is stored in browser storage.
+
+Board responses include the owner and member display names, a per-user `favorite` flag and `openedAt`. Use `PATCH /api/v1/boards/:boardId/preference` with `{ favorite: boolean }` or `{ opened: true }` to update these preferences.
+
+Image uploads accept an optional UUID in the `Idempotency-Key` header. Retrying the same file with the same key returns the original asset. Reusing the key for different bytes returns 409.
+
+The client applies complete ordered mutation batches, requests snapshots after revision gaps and tracks pending operations until their receipts are confirmed. Pending edits are retained in tab session storage. Conflicts require explicit resolution. Cursor positions remain ephemeral.
+
+Live browser verification uses `npx playwright test --config playwright.live.config.ts` from `client`. It requires the server's Atlas configuration and creates a separate temporary database. See the README for measured results and limitations.

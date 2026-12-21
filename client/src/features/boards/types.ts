@@ -14,6 +14,8 @@ export type Board = {
   createdAt: string
   updatedAt: string
   openedAt: string | null
+  revision?: number
+  members?: { userId: string; name: string; role: 'editor' | 'viewer' }[]
 }
 export type BoardInput = { title: string; description: string; background: BoardBackground }
 export type BoardFilter = 'All boards' | 'Recent boards' | 'My boards' | 'Shared with me' | 'Favorites'

@@ -6,7 +6,7 @@ import { Badge, Button, Card, Input, ThemeToggle, Tooltip } from '../components/
 import { enter } from '../components/motion'
 import { useTheme } from '../store/theme'
 import { Landing } from '../features/Landing'
-import { AccountPreview, AuthEntry, ProtectedBoardDetail } from '../features/AccountPreview'
+import { AccountPreview, AuthEntry, ProtectedBoardDetail, JoinBoard } from '../features/AccountPreview'
 import '../landing.css'
 
 const colors = [
@@ -81,5 +81,6 @@ export function App() {
     <Route path="/register" element={<AuthEntry mode="register" />} />
     <Route path="/dashboard" element={<AccountPreview />} />
     <Route path="/boards/:id" element={<ProtectedBoardDetail />} />
+    <Route path="/join/:token" element={<JoinBoard />} />
     <Route path="/design-system" element={<Showcase />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes>
 }

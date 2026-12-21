@@ -53,3 +53,10 @@ const receiptSchema = new Schema<ReceiptRecord>({
 }, { timestamps: { createdAt: true, updatedAt: false } })
 receiptSchema.index({ boardId: 1, operationId: 1 }, { unique: true })
 export const MutationReceipt = model<ReceiptRecord>('BoardMutationReceipt', receiptSchema)
+
+const preferenceSchema = new Schema<{ userId: string; boardId: string; favorite: boolean; openedAt: Date | null }>({
+  userId: { type: String, required: true }, boardId: { type: String, required: true },
+  favorite: { type: Boolean, default: false }, openedAt: { type: Date, default: null },
+}, { timestamps: true })
+preferenceSchema.index({ userId: 1, boardId: 1 }, { unique: true })
+export const BoardPreference = model('BoardPreference', preferenceSchema)

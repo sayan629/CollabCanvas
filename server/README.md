@@ -55,3 +55,11 @@ All mutation requests require the configured Origin header. JSON requests use ap
 The application signs its own JWT and sets an HTTP-only SameSite=Lax cookie. Production cookies require HTTPS. Logout clears the cookie. Use credentialed fetch for future integration. The server requires an exact allowed Origin on mutations to protect against browser CSRF. Configure CLIENT_ORIGIN to the actual frontend origin. Do not put session tokens in browser storage.
 
 Google verification checks the signature, audience, issuer, expiration and verified email through the official library. Existing email collisions require explicit authenticated password reauthentication to link. Google credentials are never used as application sessions. See GOOGLE_OAUTH_SETUP.md for console setup. Never commit .env or real credentials.
+
+## Integrated client
+
+The client uses cookie-authenticated HTTP and Socket.IO by default. Keep `CLIENT_ORIGIN` equal to the browser origin. The Vite development proxy forwards API and socket traffic to the server. For production, proxy both paths over HTTPS and keep the local upload directory persistent.
+
+Board preferences are stored per user. The optional image `Idempotency-Key` prevents duplicate uploads when a response is lost. The server checks the file hash before returning an existing upload.
+
+Run the isolated browser integration tests from `client` with `npx playwright test --config playwright.live.config.ts`. The test harness uses the configured Atlas cluster, creates a uniquely named database and removes it during teardown. Keep the test ports 5011 and 5175 free.

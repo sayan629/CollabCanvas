@@ -1,4 +1,4 @@
-import { test } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 
 test('measure 1,000-object canvas rendering and pan interaction', async ({ page }) => {
   test.setTimeout(120_000)
@@ -67,6 +67,7 @@ test('measure application pan with 1,000 persisted objects', async ({ page }) =>
     localStorage.setItem(`collabcanvas-canvas-v1:${userId}:${boardId}`, JSON.stringify({ version: 1, elements }))
   })
   await page.reload()
+  await expect(page.locator('#canvas-object-picker option')).toHaveCount(1001)
   const result = await page.evaluate(async () => {
     const holder = document.querySelector('.canvas-holder')!
     const samples: number[] = []

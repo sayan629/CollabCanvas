@@ -17,7 +17,7 @@ import { googleVerifier, type GoogleVerifier } from './google.js'
 const email = z.string().trim().email().max(254).transform(v => v.toLowerCase())
 const password = z.string().min(8).max(72).refine(v => Buffer.byteLength(v, 'utf8') <= 72 && /[A-Za-z]/.test(v) && /[0-9]/.test(v), 'Use letters and numbers, up to 72 bytes')
 const register = z.object({ name: z.string().trim().min(1).max(80), email, password })
-const login = z.object({ email, password: z.string().min(1).max(72) })
+const login = z.object({ email, password: z.string().min(1).max(72), remember: z.boolean().default(true) })
 const credential = z.object({ credential: z.string().min(1).max(16000) })
 export function createApp(config: Config, deps: { accounts?: Accounts; google?: GoogleVerifier; databaseHealthy?: () => boolean; rateLimitMax?: number; imageStorage?: ImageStorage } = {}) {
   const repo = deps.accounts ?? mongoAccounts
@@ -37,9 +37,9 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
   })
   const cookie = 'collabcanvas_session'
   const options = { httpOnly: true, secure: config.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/' }
-  function session(res: Response, user: Account) {
+  function session(res: Response, user: Account, remember = true) {
     const token = jwt.sign({}, config.JWT_SECRET, { subject: user.id, expiresIn: config.JWT_EXPIRES_SECONDS, algorithm: 'HS256', issuer: 'collabcanvas', audience: 'collabcanvas-web' })
-    res.cookie(cookie, token, { ...options, maxAge: config.JWT_EXPIRES_SECONDS * 1000 })
+    res.cookie(cookie, token, { ...options, ...(remember ? { maxAge: config.JWT_EXPIRES_SECONDS * 1000 } : {}) })
   }
   const authenticate = createAuthenticate(config, repo)
   const limited = rateLimit({ windowMs: 15 * 60 * 1000, limit: deps.rateLimitMax ?? 30, standardHeaders: 'draft-7', legacyHeaders: false,
@@ -62,7 +62,7 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
     const user = await repo.byEmail(data.email)
     if (!user?.passwordHash || !await bcrypt.compare(data.password, user.passwordHash))
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
-    session(res, user); res.json({ user: safeUser(user) })
+    session(res, user, data.remember); res.json({ user: safeUser(user) })
   })
   router.post('/logout', (req, res) => {
     endSocketSession(req.cookies[cookie], config)
@@ -74,7 +74,7 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
     try { return await google.verify(value) } catch { throw new ApiError(401, 'INVALID_GOOGLE_TOKEN', 'Google credential could not be verified.') }
   }
   router.post('/google', async (req, res) => {
-    const data = credential.parse(req.body)
+    const data = credential.extend({ remember: z.boolean().default(true) }).parse(req.body)
     const identity = await verified(data.credential)
     let user = await repo.byGoogle(identity.sub)
     if (!user) {
@@ -84,7 +84,7 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
       await repo.updateGoogleImage(user.id, identity.imageUrl)
       user.imageUrl = identity.imageUrl
     }
-    session(res, user); res.json({ user: safeUser(user) })
+    session(res, user, data.remember); res.json({ user: safeUser(user) })
   })
   router.post('/google/link', authenticate, async (req: AuthRequest, res) => {
     // Require password reauthentication for an existing password account.
