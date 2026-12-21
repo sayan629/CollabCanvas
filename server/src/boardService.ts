@@ -7,6 +7,7 @@ import { elementData, bulkMutation, objectId, type ElementOperation, listQuery, 
 import type { z } from 'zod'
 import { withBoardLock, publishBoardEvent } from './boardEvents.js'
 import { linkImage, unlinkImage, unlinkBoardImages } from './imageReferences.js'
+import { markMutation } from './mutationTiming.js'
 
 type BoardDoc = HydratedDocument<BoardRecord>
 const missing = () => new ApiError(404, 'NOT_FOUND', 'Board or resource not found.')
@@ -143,26 +144,33 @@ const boardOperations = {
     })
   },
   async mutate(id: string, actor: string, input: { operationId: string; revision: number; operations: ElementOperation[] }) {
+    markMutation(input.operationId, 'serviceStart')
     id = objectId.parse(id)
     input = bulkMutation.parse(input)
     const fingerprint = hash(JSON.stringify(input))
     return transaction(async session => {
-      const receipt = await MutationReceipt.findOne({ boardId: id, operationId: input.operationId }).session(session)
-      if (receipt) {
-        await access(id, actor, writers, session)
-        if (receipt.actorId !== actor || receipt.fingerprint !== fingerprint) throw conflict('Operation ID was already used.')
-        return { revision: receipt.revision, duplicate: true }
-      }
       // Check access and advance the revision in one write. The transaction rolls
       // this back if any element or receipt operation fails.
       const board = await Board.findOneAndUpdate({
         _id: id, revision: input.revision,
         $or: [{ ownerId: actor }, { members: { $elemMatch: { userId: actor, role: 'editor' } } }],
-      }, { $inc: { revision: 1 } }, { session, returnDocument: 'after' })
+      }, { $inc: { revision: 1 } }, { session, returnDocument: 'after' }).select('revision').lean()
       if (!board) {
         await access(id, actor, writers, session)
+        // A committed retry normally carries its original, now stale revision.
+        const receipt = await MutationReceipt.findOne({ boardId: id, operationId: input.operationId })
+          .select('actorId fingerprint revision').session(session).lean()
+        if (receipt) {
+          if (receipt.actorId !== actor || receipt.fingerprint !== fingerprint) throw conflict('Operation ID was already used.')
+          return { revision: receipt.revision, duplicate: true }
+        }
         throw conflict('Board revision is stale. Fetch a new snapshot.')
       }
+      markMutation(input.operationId, 'authorized')
+      // The unique index rejects reused IDs even when the caller supplies a
+      // current revision. Any failure rolls back the revision claim.
+      await MutationReceipt.create([{ boardId: id, operationId: input.operationId, actorId: actor, fingerprint, revision: board.revision }], { session })
+      markMutation(input.operationId, 'receiptWritten')
       let elementCount = input.operations.some(op => op.type === 'create')
         ? await BoardElement.countDocuments({ boardId: id }).session(session) : 0
       for (let index = 0; index < input.operations.length; index++) {
@@ -179,6 +187,16 @@ const boardOperations = {
             data: item.element.data, createdBy: actor, updatedBy: actor })), { session })
           elementCount += creates.length
         } else {
+          // These fields are independently validated by elementChanges and
+          // cannot alter type-specific invariants or image references.
+          const common = new Set(['x', 'y', 'w', 'h', 'stroke', 'fill', 'width', 'fontSize', 'opacity', 'rotation'])
+          if (op.type === 'update' && Object.entries(op.changes).every(([key, value]) => common.has(key) && value !== undefined)) {
+            const fields = Object.fromEntries(Object.entries(op.changes).map(([key, value]) => ['data.' + key, value]))
+            const result = await BoardElement.updateOne({ boardId: id, elementId: op.elementId },
+              { $set: { ...fields, updatedBy: actor } }, { session })
+            if (!result.matchedCount) throw missing()
+            continue
+          }
           const element = await BoardElement.findOne({ boardId: id, elementId: op.elementId }).session(session)
           if (!element) throw missing()
           if (op.type === 'delete') { await unlinkImage(id, op.elementId, session); await element.deleteOne({ session }); elementCount-- }
@@ -197,9 +215,12 @@ const boardOperations = {
           }
         }
       }
-      await MutationReceipt.create([{ boardId: id, operationId: input.operationId, actorId: actor, fingerprint, revision: board.revision }], { session })
+      markMutation(input.operationId, 'writesDone')
       return { revision: board.revision, duplicate: false }
-    }, true).catch((error: unknown) => {
+    }, true).then(result => {
+      markMutation(input.operationId, 'committed')
+      return result
+    }).catch((error: unknown) => {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000)
         throw conflict('Element or operation ID already exists.')
       throw error

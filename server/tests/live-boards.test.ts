@@ -81,9 +81,16 @@ test('live Atlas board permissions, transactions, invitations and persistence', 
     const duplicate = await call('post', path + '/elements', editor, operation)
     assert.equal(duplicate.status, 201)
     assert.equal(duplicate.body.duplicate, true)
+    assert.equal((await call('post', path + '/elements', viewer, operation)).status, 403)
     assert.equal((await call('post', path + '/elements', editor, { ...operation, element: { id: 'other', data: shape } })).status, 409)
     assert.equal((await call('post', path + '/elements', editor, { ...operation, operationId: randomUUID() })).status, 409)
     let current = (await call('get', path + '/elements', owner)).body.revision as number
+    assert.equal((await call('post', path + '/elements', editor, {
+      ...operation, revision: current, element: { id: 'other', data: shape },
+    })).status, 409)
+    const afterReuse = (await call('get', path + '/elements', owner)).body
+    assert.equal(afterReuse.revision, current)
+    assert.equal(afterReuse.elements.length, 1)
     assert.equal((await call('patch', path + '/elements/shape-1', editor, {
       operationId: randomUUID(), revision: current, changes: { x: 55 },
     })).status, 200)

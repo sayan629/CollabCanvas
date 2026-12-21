@@ -10,6 +10,7 @@ import { boardService } from './boardService.js'
 import { onBoardEvent, withBoardLock, type BoardEvent } from './boardEvents.js'
 import { objectId, keyId, mutationHeader, elementCreate, elementChanges, bulkMutation } from './boardValidation.js'
 import type { Role } from './boardModels.js'
+import { markMutation } from './mutationTiming.js'
 
 const board = z.strictObject({ boardId: objectId })
 const header = { boardId: objectId, ...mutationHeader }
@@ -92,6 +93,7 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
   function handleBoardEvent(event: BoardEvent) {
     const id = event.boardId
     if (event.type === 'mutation') {
+      markMutation(event.operationId, 'broadcastStart')
       event.operations.forEach((operation, operationIndex) => {
         const name = operation.type === 'create' ? 'element:created' : operation.type === 'update' ? 'element:updated' : 'element:deleted'
         broadcast(id, name, {
@@ -99,6 +101,7 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
           operation, operationIndex, operationCount: event.operations.length,
         })
       })
+      markMutation(event.operationId, 'broadcastDone')
       return
     }
     if (event.type === 'deleted' || (event.type === 'member' && !event.role)) {
@@ -151,6 +154,8 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
     }
     function listen(name: string, handler: (payload: unknown) => Promise<unknown>) {
       socket.on(name, (payload: unknown, ack?: Ack) => {
+        const operationId = (payload as { operationId?: string } | null)?.operationId
+        markMutation(operationId, 'handlerStart')
         void (async () => {
           try {
             verifySession(token, config)
@@ -158,6 +163,7 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
             if (++count > 250) throw new ApiError(429, 'RATE_LIMITED', 'Too many collaboration events.')
             if (Buffer.byteLength(JSON.stringify(payload ?? null)) > 512 * 1024) throw invalid()
             const data = await handler(payload)
+            markMutation(operationId, 'ackSent')
             if (typeof ack === 'function') ack({ ok: true, data })
           } catch (error) {
             const detail = failure(error)
