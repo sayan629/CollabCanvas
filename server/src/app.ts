@@ -7,7 +7,7 @@ import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import { type Config } from './config.js'
-import { ApiError, authenticate as createAuthenticate, endSocketSession, type AuthRequest } from './http.js'
+import { ApiError, authenticate as createAuthenticate, endSocketSession, requestSession, type AuthRequest } from './http.js'
 import { boardRoutes } from './boardRoutes.js'
 import { imageRoutes } from './imageRoutes.js'
 import { LocalImageStorage, type ImageStorage } from './imageStorage.js'
@@ -37,9 +37,12 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
   })
   const cookie = 'collabcanvas_session'
   const options = { httpOnly: true, secure: config.NODE_ENV === 'production', sameSite: 'lax' as const, path: '/' }
-  function session(res: Response, user: Account, remember = true) {
+  function session(req: Request, res: Response, user: Account, remember = true) {
     const token = jwt.sign({}, config.JWT_SECRET, { subject: user.id, expiresIn: config.JWT_EXPIRES_SECONDS, algorithm: 'HS256', issuer: 'collabcanvas', audience: 'collabcanvas-web' })
+    // Cross-site deployments can explicitly request a bearer session.
+    if (req.get('x-session-transport') === 'bearer') return { sessionToken: token }
     res.cookie(cookie, token, { ...options, ...(remember ? { maxAge: config.JWT_EXPIRES_SECONDS * 1000 } : {}) })
+    return {}
   }
   const authenticate = createAuthenticate(config, repo)
   const limited = rateLimit({ windowMs: 15 * 60 * 1000, limit: deps.rateLimitMax ?? 30, standardHeaders: 'draft-7', legacyHeaders: false,
@@ -55,17 +58,17 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
     if (await repo.byEmail(data.email)) throw new ApiError(409, 'ACCOUNT_EXISTS', 'An account with this email already exists.')
     const passwordHash = await bcrypt.hash(data.password, 12)
     const user = await repo.create({ name: data.name, email: data.email, passwordHash })
-    session(res, user); res.status(201).json({ user: safeUser(user) })
+    const transport = session(req, res, user); res.status(201).json({ user: safeUser(user), ...transport })
   })
   router.post('/login', async (req, res) => {
     const data = login.parse(req.body)
     const user = await repo.byEmail(data.email)
     if (!user?.passwordHash || !await bcrypt.compare(data.password, user.passwordHash))
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.')
-    session(res, user, data.remember); res.json({ user: safeUser(user) })
+    const transport = session(req, res, user, data.remember); res.json({ user: safeUser(user), ...transport })
   })
   router.post('/logout', (req, res) => {
-    endSocketSession(req.cookies[cookie], config)
+    endSocketSession(requestSession(req), config)
     res.clearCookie(cookie, options); res.json({ success: true })
   })
   router.get('/me', authenticate, (req: AuthRequest, res) => { res.json({ user: safeUser(req.identity!) }) })
@@ -84,7 +87,7 @@ export function createApp(config: Config, deps: { accounts?: Accounts; google?: 
       await repo.updateGoogleImage(user.id, identity.imageUrl)
       user.imageUrl = identity.imageUrl
     }
-    session(res, user, data.remember); res.json({ user: safeUser(user) })
+    const transport = session(req, res, user, data.remember); res.json({ user: safeUser(user), ...transport })
   })
   router.post('/google/link', authenticate, async (req: AuthRequest, res) => {
     // Require password reauthentication for an existing password account.

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { authService, type MockUser } from '../services/auth'
+import { clearSessionToken } from '../services/session'
 
 export const useAuth = create<{
   user: MockUser | null; status: 'loading' | 'ready' | 'error'; error: string
@@ -17,4 +18,7 @@ export const useAuth = create<{
     set({ user: null, status: 'ready' })
   },
 }))
-window.addEventListener('collabcanvas:session-expired', () => useAuth.getState().setUser(null))
+window.addEventListener('collabcanvas:session-expired', () => {
+  clearSessionToken()
+  useAuth.getState().setUser(null)
+})

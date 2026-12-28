@@ -28,11 +28,16 @@ export function verifySession(token: unknown, config: Config): string {
     return claims.sub
   } catch { throw new ApiError(401, 'UNAUTHENTICATED', 'A valid session is required.') }
 }
+export function requestSession(req: Request): unknown {
+  const authorization = req.get('authorization')
+  if (authorization !== undefined) return /^Bearer ([^\s]+)$/i.exec(authorization)?.[1]
+  return req.cookies?.collabcanvas_session
+}
 export function authenticate(config: Config, repo: Accounts): RequestHandler {
   return async (req: AuthRequest, _res, next) => {
     let subject: string
     try {
-      subject = verifySession(req.cookies.collabcanvas_session, config)
+      subject = verifySession(requestSession(req), config)
     } catch (error) { next(error); return }
     const user = await repo.byId(subject)
     if (!user) { next(new ApiError(401, 'UNAUTHENTICATED', 'A valid session is required.')); return }

@@ -1,4 +1,5 @@
 import { apiOrigin, ApiFailure } from './api'
+import { bearerHeaders, clearSessionToken } from './session'
 
 export type UploadedImage = { id: string; name: string; width: number; height: number }
 const path = (boardId: string, imageId?: string) => '/api/v1/uploads/images' +
@@ -8,7 +9,8 @@ export function uploadImage(boardId: string, blob: Blob, name: string, progress:
   return new Promise<UploadedImage>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', apiOrigin + path(boardId))
-    xhr.withCredentials = true
+    xhr.withCredentials = !apiOrigin
+    if (apiOrigin) for (const [name, value] of Object.entries(bearerHeaders())) xhr.setRequestHeader(name, value)
     const keys = uploadKeys.get(blob) ?? new Map<string, string>()
     uploadKeys.set(blob, keys)
     const key = keys.get(boardId) ?? crypto.randomUUID()
@@ -23,7 +25,10 @@ export function uploadImage(boardId: string, blob: Blob, name: string, progress:
       catch { reject(new Error('Invalid upload response.')); return }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data.image)
       else {
-        if (xhr.status === 401) window.dispatchEvent(new Event('collabcanvas:session-expired'))
+        if (xhr.status === 401) {
+          clearSessionToken()
+          window.dispatchEvent(new Event('collabcanvas:session-expired'))
+        }
         reject(new ApiFailure(xhr.status, data.error?.code ?? 'UPLOAD_FAILED', data.error?.message ?? 'Upload failed.'))
       }
     }
@@ -33,12 +38,15 @@ export function uploadImage(boardId: string, blob: Blob, name: string, progress:
   })
 }
 export async function readImage(boardId: string, id: string) {
-  const response = await fetch(apiOrigin + path(boardId, id), { credentials: 'include' })
-  if (response.status === 401) window.dispatchEvent(new Event('collabcanvas:session-expired'))
+  const response = await fetch(apiOrigin + path(boardId, id), { credentials: apiOrigin ? 'omit' : 'include', headers: apiOrigin ? bearerHeaders() : {} })
+  if (response.status === 401) {
+    clearSessionToken()
+    window.dispatchEvent(new Event('collabcanvas:session-expired'))
+  }
   if (!response.ok) throw new Error('Image is unavailable.')
   return response.blob()
 }
 export async function deleteImage(boardId: string, id: string) {
-  const response = await fetch(apiOrigin + path(boardId, id), { method: 'DELETE', credentials: 'include' })
+  const response = await fetch(apiOrigin + path(boardId, id), { method: 'DELETE', credentials: apiOrigin ? 'omit' : 'include', headers: apiOrigin ? bearerHeaders() : {} })
   if (!response.ok) throw new Error('Image could not be deleted.')
 }

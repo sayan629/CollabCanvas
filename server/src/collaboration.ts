@@ -121,7 +121,8 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
   io.use(async (socket, next) => {
     try {
       const cookies = parseCookie(socket.request.headers.cookie ?? '')
-      const token: unknown = cookies.collabcanvas_session
+      const supplied: unknown = socket.handshake.auth?.token
+      const token: unknown = supplied === undefined ? cookies.collabcanvas_session : supplied
       const id = verifySession(token, config)
       const user = await repo.byId(id)
       if (!user || typeof token !== 'string') throw new Error()

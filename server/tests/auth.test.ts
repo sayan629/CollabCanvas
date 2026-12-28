@@ -86,6 +86,21 @@ test('health, origin, malformed JSON, rate limits and errors', async () => {
   const cors = await request(app).get('/api/health').set('Origin', origin)
   assert.equal(cors.headers['access-control-allow-origin'], origin)
 })
+test('explicit bearer sessions authenticate without cookies and reject invalid tokens', async () => {
+  const created = await post('register').set('X-Session-Transport', 'bearer')
+    .send({ name: 'Bearer User', email: 'bearer@example.com', password: 'Canvas123' })
+  assert.equal(created.status, 201)
+  assert.equal(created.headers['set-cookie'], undefined)
+  const token = created.body.sessionToken
+  assert.equal(typeof token, 'string')
+  assert.equal((await request(app).get('/api/auth/me').set('Authorization', 'Bearer ' + token)).status, 200)
+  assert.equal((await request(app).get('/api/auth/me').set('Authorization', 'Bearer invalid')).status, 401)
+  const loggedIn = await post('login').set('X-Session-Transport', 'bearer')
+    .send({ email: 'bearer@example.com', password: 'Canvas123', remember: false })
+  assert.equal(typeof loggedIn.body.sessionToken, 'string')
+  assert.equal((await request(app).get('/api/auth/me').set('Authorization', 'Bearer ' + token).set('Cookie', 'collabcanvas_session=invalid')).status, 200)
+  assert.equal((await post('logout').set('Authorization', 'Bearer ' + token).send({})).status, 200)
+})
 test('Google claim checks reject wrong issuer, audience, expiry and unverified email', () => {
   const claims = { iss: 'https://accounts.google.com', aud: 'client', exp: Math.floor(Date.now()/1000) + 600, email_verified: true, email: 'person@example.com', sub: 'subject' }
   assert.equal(validateGoogleClaims(claims, 'client').sub, 'subject')

@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client'
 import { apiOrigin, ApiFailure } from '../services/api'
+import { sessionToken } from '../services/session'
 import type { Change } from './history'
 import { emptyDocument, type Document, type Element } from './model'
 import type { BoardRole } from '../features/boards/types'
@@ -89,7 +90,8 @@ export class BoardConnection {
         this.invalidRecovery = true
       else this.queue = stored as Pending[]
     } catch { this.invalidRecovery = true }
-    this.socket = io(apiOrigin || undefined, { withCredentials: true, autoConnect: false })
+    this.socket = io(apiOrigin || undefined, { withCredentials: !apiOrigin, autoConnect: false,
+      auth: callback => callback(apiOrigin && sessionToken() ? { token: sessionToken() } : {}) })
     this.socket.on('connect', () => { this.joined = false; this.needsSync = true; void this.connect() })
     this.socket.on('disconnect', reason => {
       this.joined = false; this.setState('offline')

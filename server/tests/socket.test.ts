@@ -41,6 +41,14 @@ test('Socket.IO handshake validates application sessions', async () => {
     await connect(valid)
     const notJoined = await send(valid, 'cursor:move', { boardId: id, x: 1, y: 2 })
     assert.equal(notJoined.ok, false)
+    const bearer = openSocket(url, config.CLIENT_ORIGIN)
+    bearer.auth = { token: token(60) }
+    sockets.push(bearer)
+    await connect(bearer)
+    const invalidBearer = openSocket(url, config.CLIENT_ORIGIN)
+    invalidBearer.auth = { token: 'invalid' }
+    sockets.push(invalidBearer)
+    await assert.rejects(connect(invalidBearer), /valid session/)
   } finally {
     sockets.forEach(socket => socket.disconnect())
     collaboration.dispose()
