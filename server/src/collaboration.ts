@@ -23,7 +23,7 @@ const activity = z.strictObject({ boardId: objectId, presence: z.enum(['online',
 const sync = z.strictObject({ boardId: objectId, pendingOperationIds: z.array(keyId).max(100).refine(ids => new Set(ids).size === ids.length).default([]) })
 const syncAck = z.strictObject({ boardId: objectId, revision: z.number().int().nonnegative() })
 type Presence = 'online' | 'idle'
-type Connection = { socket: Socket; userId: string; name: string; role: Role; presence: Presence; lastCursor: number; expiresAt: number }
+type Connection = { socket: Socket; userId: string; name: string; role: Role; presence: Presence; lastCursor: number; expiresAt: number; expiryTimer?: NodeJS.Timeout }
 type Participant = { userId: string; name: string; role: Role; presence: Presence }
 type Room = Map<string, Connection>
 type Ack = (value: { ok: true; data: unknown } | { ok: false; error: { code: string; message: string } }) => void
@@ -82,6 +82,7 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
     const room = rooms.get(id)
     const connection = room?.get(socketId)
     if (!room || !connection) return
+    if (connection.expiryTimer) clearTimeout(connection.expiryTimer)
     room.delete(socketId)
     void connection.socket.leave(roomName(id))
     if (!room.size) rooms.delete(id)
@@ -151,7 +152,8 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
     expiry.unref()
     socket.emit('connection:status', { status: 'connected' })
     function requireJoined(id: string) {
-      if (!joined.has(id) || !rooms.get(id)?.has(socket.id) || !socket.connected) throw denied()
+      const connection = rooms.get(id)?.get(socket.id)
+      if (!joined.has(id) || !connection || connection.expiresAt <= Date.now() || !socket.connected) throw denied()
     }
     function listen(name: string, handler: (payload: unknown) => Promise<unknown>) {
       socket.on(name, (payload: unknown, ack?: Ack) => {
@@ -189,7 +191,18 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
         const alreadyPresent = [...room.values()].some(c => c.userId === identity.id)
         await socket.join(roomName(boardId))
         if (!socket.connected) throw denied()
-        room.set(socket.id, { socket, userId: identity.id, name: identity.name, role: info.role, presence: 'online', lastCursor: 0, expiresAt })
+        const accessExpiry = info.accessExpiresAt ? new Date(info.accessExpiresAt).getTime() : expiresAt
+        const connection: Connection = { socket, userId: identity.id, name: identity.name, role: info.role, presence: 'online', lastCursor: 0, expiresAt: Math.min(expiresAt, accessExpiry) }
+        if (info.accessExpiresAt) {
+          connection.expiryTimer = setTimeout(() => {
+            void withBoardLock(boardId, async () => {
+              if (socket.connected) socket.emit('board:sync:required', { boardId, reason: 'access-revoked' })
+              removeConnection(boardId, socket.id, 'session-expired')
+            })
+          }, Math.max(0, accessExpiry - Date.now()))
+          connection.expiryTimer.unref()
+        }
+        room.set(socket.id, connection)
         rooms.set(boardId, room)
         joined.add(boardId)
         if (!alreadyPresent) broadcast(boardId, 'user:joined', { boardId, user: { userId: identity.id, name: identity.name, role: info.role, presence: 'online' } }, identity.id)
@@ -213,6 +226,7 @@ export function attachCollaboration(server: HttpServer, config: Config, repo: Ac
         const info = await boardService.get(boardId, identity.id)
         if (info.role !== 'owner') throw new ApiError(403, 'FORBIDDEN', 'Only the creator can end this session.')
         broadcast(boardId, 'board:terminated', { boardId })
+        await boardService.endJoinSessionLocked(boardId)
         for (const socketId of [...(rooms.get(boardId)?.keys() ?? [])]) removeConnection(boardId, socketId, 'session-ended')
         return { boardId }
       })

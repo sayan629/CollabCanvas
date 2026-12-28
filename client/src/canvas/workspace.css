@@ -65,6 +65,10 @@
 .participant-row small, .notice small { display: block; color: var(--muted); font-size: 11px; }
 .participant-row select, .invite-form select { min-width: 80px; padding: 6px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); background: var(--background); }
 .invite-form { display: flex; gap: 6px; align-items: end; margin-top: 18px; flex-wrap: wrap; }
+.join-code-panel { display: grid; gap: 7px; margin: 16px 0; padding: 15px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); }
+.join-code-panel p, .join-code-panel small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.join-code-panel .join-code-number { font: 800 34px/1.1 Consolas, monospace; letter-spacing: .19em; }
+.join-code-panel .invite-form { margin-top: 3px; }
 .invite-form label { flex: 1; min-width: 150px; display: grid; gap: 5px; font-size: 12px; }
 .invite-form input, .image-dialog input { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); background: var(--background); }
 .demo-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0; font-size: 12px; }

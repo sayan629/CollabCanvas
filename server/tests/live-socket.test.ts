@@ -12,7 +12,7 @@ import { loadConfig } from '../src/config.js'
 import { createApp } from '../src/app.js'
 import { attachCollaboration } from '../src/collaboration.js'
 import { User } from '../src/user.js'
-import { Board, BoardElement, Invitation, MutationReceipt } from '../src/boardModels.js'
+import { Board, BoardElement, BoardJoinSession, Invitation, MutationReceipt } from '../src/boardModels.js'
 import { connect, openSocket, send, type Reply } from './socketHelpers.js'
 
 function success<T>(reply: Reply<T>): T {
@@ -34,7 +34,7 @@ test('live Atlas Socket.IO collaboration, recovery and revocation', {
   let collaboration: ReturnType<typeof attachCollaboration> | undefined
   try {
     await mongoose.connect(config.MONGODB_URI, { dbName, serverSelectionTimeoutMS: 8000, socketTimeoutMS: 20000 })
-    await Promise.all([User.init(), Board.init(), BoardElement.init(), Invitation.init(), MutationReceipt.init()])
+    await Promise.all([User.init(), Board.init(), BoardElement.init(), BoardJoinSession.init(), Invitation.init(), MutationReceipt.init()])
     const app = createApp(config)
     const server = createServer(app)
     collaboration = attachCollaboration(server, config)
@@ -158,6 +158,27 @@ test('live Atlas Socket.IO collaboration, recovery and revocation', {
     assert.equal((await request(app).delete(path).set('Origin', config.CLIENT_ORIGIN).set('Cookie', owner.cookie)).status, 200)
     rejected(await send(outsider, 'board:join', { boardId }), 'NOT_FOUND')
     rejected(await send(v, 'board:sync:request', { boardId }), 'NOT_JOINED')
+    const codeBoard = await post('/api/v1/boards', owner.cookie, { title: 'Code collaboration' })
+    const codeBoardId = codeBoard.body.board.id as string
+    const codePath = '/api/v1/boards/' + codeBoardId + '/join-code'
+    const code = await post(codePath, owner.cookie, {})
+    assert.equal((await post('/api/v1/join/code', stranger.cookie, { code: code.body.code })).status, 200)
+    success(await send(a, 'board:join', { boardId: codeBoardId }))
+    success(await send(outsider, 'board:join', { boardId: codeBoardId }))
+    const guestCursors: string[] = [], guestRevoked: string[] = []
+    a.on('cursor:updated', event => guestCursors.push(event.userId))
+    outsider.on('board:sync:required', event => guestRevoked.push(event.reason))
+    success(await send(outsider, 'cursor:move', { boardId: codeBoardId, x: 10, y: 20 }))
+    await delay(100)
+    assert.ok(guestCursors.includes(stranger.id))
+    const newCode = await post(codePath, owner.cookie, { rotate: true })
+    await delay(100)
+    assert.ok(guestRevoked.includes('access-revoked'))
+    rejected(await send(outsider, 'board:join', { boardId: codeBoardId }), 'NOT_FOUND')
+    assert.equal((await post('/api/v1/join/code', stranger.cookie, { code: newCode.body.code })).status, 200)
+    success(await send(outsider, 'board:join', { boardId: codeBoardId }))
+    success(await send(a, 'board:terminate', { boardId: codeBoardId }))
+    assert.equal((await post('/api/v1/join/code', stranger.cookie, { code: newCode.body.code })).status, 404)
     const loggedOut = new Promise<void>(resolve => a.once('disconnect', () => resolve()))
     assert.equal((await post('/api/auth/logout', owner.cookie, {})).status, 200)
     await loggedOut

@@ -11,7 +11,7 @@ import request from 'supertest'
 import { loadConfig } from '../src/config.js'
 import { createApp } from '../src/app.js'
 import { User } from '../src/user.js'
-import { Board, BoardElement, Invitation, MutationReceipt } from '../src/boardModels.js'
+import { Board, BoardElement, BoardJoinSession, Invitation, MutationReceipt } from '../src/boardModels.js'
 
 test('live Atlas board permissions, transactions, invitations and persistence', {
   skip: process.env.RUN_LIVE_MONGO !== '1', timeout: 300000,
@@ -40,7 +40,7 @@ test('live Atlas board permissions, transactions, invitations and persistence', 
     stroke: '#111418', fill: '#B7F3D0', width: 3, fontSize: 24, opacity: 1, rotation: 0 }
   try {
     await connect()
-    await Promise.all([User.init(), Board.init(), BoardElement.init(), Invitation.init(), MutationReceipt.init()])
+    await Promise.all([User.init(), Board.init(), BoardElement.init(), BoardJoinSession.init(), Invitation.init(), MutationReceipt.init()])
     const owner = await register('owner'), editor = await register('editor')
     const viewer = await register('viewer'), outsider = await register('outsider')
     const created = await call('post', api + '/boards', owner, { title: 'Planning', description: 'Roadmap', background: 'paper' })
@@ -188,6 +188,21 @@ test('live Atlas board permissions, transactions, invitations and persistence', 
     assert.equal(await BoardElement.countDocuments({ boardId: id }), 0)
     assert.equal(await Invitation.countDocuments({ boardId: id }), 0)
     assert.equal(await MutationReceipt.countDocuments({ boardId: id }), 0)
+    const codeBoard = await call('post', api + '/boards', owner, { title: 'Code session' })
+    const codePath = api + '/boards/' + codeBoard.body.board.id
+    const codeResponse = await call('post', codePath + '/join-code', owner, {})
+    assert.match(codeResponse.body.code, /^\d{4}$/)
+    assert.equal((await call('post', codePath + '/join-code', outsider, {})).status, 404)
+    const joined = await call('post', api + '/join/code', outsider, { code: codeResponse.body.code })
+    assert.equal(joined.body.board.role, 'editor')
+    const rotated = await call('post', codePath + '/join-code', owner, { rotate: true })
+    assert.notEqual(rotated.body.code, codeResponse.body.code)
+    assert.equal((await call('get', codePath, outsider)).status, 404)
+    assert.equal((await call('post', api + '/join/code', outsider, { code: codeResponse.body.code })).status, 404)
+    assert.equal((await call('post', api + '/join/code', outsider, { code: rotated.body.code })).status, 200)
+    const { boardService } = await import('../src/boardService.js')
+    await boardService.endJoinSessionLocked(codeBoard.body.board.id)
+    assert.equal((await call('get', codePath, outsider)).status, 404)
   } finally {
     try {
       if (mongoose.connection.readyState === 1 && mongoose.connection.name === dbName) await mongoose.connection.dropDatabase()

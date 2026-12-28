@@ -84,6 +84,7 @@
 .dash-section-title h2 { font-size: clamp(22px, 2.3vw, 34px); font-weight: 730; letter-spacing: -.055em; }
 .dash-section-title button, .explore-link { display: inline-flex; gap: 6px; align-items: center; color: var(--text); font-size: 13px; font-weight: 650; }
 .dash-section-title select, .dash-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.join-board-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 16px; }
 .board-card { position: relative; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
 .board-card:hover { border-color: var(--secondary); }
@@ -212,7 +213,7 @@
 }
 @media (max-width: 600px) {
   .dash-header { flex-wrap: wrap; gap: 9px; padding: 12px 16px; }
-  .dash-header-actions { width: 100%; }
+  .dash-header-actions { width: 100%; flex-wrap: wrap; }
   .dash-search { flex: 1; min-width: 0; }
   .dash-search input { width: 100%; }
   .dash-header-actions .user-avatar { display: none; }

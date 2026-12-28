@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useReducedMotion } from 'motion/react'
-import { ArrowUpRight, Check, Clock, FolderOpen, LayoutGrid, LogOut, Menu, MoreHorizontal, Plus, Search, Star, Users, X } from 'lucide-react'
+import { ArrowUpRight, Check, Clock, FolderOpen, KeyRound, LayoutGrid, LogOut, Menu, MoreHorizontal, Plus, Search, Star, Users, X } from 'lucide-react'
 import { Brand } from '../Landing'
 import { UserAvatar } from '../../components/UserAvatar'
 import { ThemeToggle } from '../../components/ui'
@@ -11,6 +11,7 @@ import { boardPermissions } from './permissions'
 import { BoardArtwork } from './BoardArtwork'
 import { WelcomeCanvas } from './WelcomeCanvas'
 import { BoardDialog, type BoardDialogMode } from './BoardDialog'
+import { JoinCodeDialog } from './JoinCodeDialog'
 import type { Board, BoardFilter, BoardInput, BoardSort } from './types'
 import '../../boards.css'
 
@@ -58,6 +59,7 @@ export function Dashboard() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [dialog, setDialog] = useState<BoardDialogMode | null>(null)
+  const [joining, setJoining] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const sidebar = useRef<HTMLElement>(null)
   const [toast, setToast] = useState<string>((location.state as { notice?: string } | null)?.notice ?? '')
@@ -118,7 +120,7 @@ export function Dashboard() {
     if (!dialog) return
     if (dialog.type === 'create') {
       const board = await boardRepository.createBoard(user, input)
-      setDialog(null); navigate('/boards/' + board.id, { state: { notice: 'Board created.' } }); return
+      setDialog(null); navigate('/boards/' + board.id, { state: { notice: 'Board created.', showJoinCode: true } }); return
     }
     if (dialog.type === 'rename') await boardRepository.renameBoard(user, dialog.board.id, input.title)
     else await boardRepository.deleteBoard(user, dialog.board.id)
@@ -151,6 +153,7 @@ export function Dashboard() {
         <div className="dash-breadcrumb">Workspace <span>/</span> <strong>{overview ? 'Overview' : view}</strong></div>
         <div className="dash-header-actions"><label className="dash-search"><Search size={17}/><input aria-label="Search boards" placeholder="Search boards" value={query} onChange={e => setQuery(e.target.value)}/></label>
           <div className="dash-theme"><ThemeToggle/></div>
+          <button className="dash-secondary join-board-button" onClick={() => setJoining(true)}><KeyRound size={16}/> Join board</button>
           <button className="landing-cta small" onClick={() => setDialog({ type: 'create' })}><Plus size={17}/> <span>Create board</span></button>
           <UserAvatar user={user}/></div>
       </header>
@@ -171,6 +174,7 @@ export function Dashboard() {
       </motion.div>
     </main>
     {dialog && <BoardDialog key={dialog.type + ('board' in dialog ? dialog.board.id : '')} mode={dialog} close={() => setDialog(null)} submit={submit}/>}
+    {joining && <JoinCodeDialog close={() => setJoining(false)} joined={id => { setJoining(false); navigate('/boards/' + id) }}/>}
     {toast && <motion.div className="dash-toast" role="status" initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><Check size={16}/>{toast}<button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15}/></button></motion.div>}
   </div>
 }

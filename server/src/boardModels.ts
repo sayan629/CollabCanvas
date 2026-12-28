@@ -2,7 +2,7 @@ import { Schema, model } from 'mongoose'
 import { elementData, type ElementData } from './boardValidation.js'
 
 export type Role = 'owner' | 'editor' | 'viewer'
-type Member = { userId: string; role: 'editor' | 'viewer'; joinedAt: Date }
+type Member = { userId: string; role: 'editor' | 'viewer'; joinedAt: Date; sessionId?: string; expiresAt?: Date }
 export type BoardRecord = {
   title: string; description: string; ownerId: string; visibility: 'private'
   background: 'mint' | 'paper' | 'carbon'; members: Member[]; revision: number
@@ -11,6 +11,7 @@ export type BoardRecord = {
 const memberSchema = new Schema<Member>({
   userId: { type: String, required: true }, role: { type: String, enum: ['editor', 'viewer'], required: true },
   joinedAt: { type: Date, required: true },
+  sessionId: { type: String }, expiresAt: { type: Date },
 }, { _id: false })
 const boardSchema = new Schema<BoardRecord>({
   title: { type: String, required: true, maxlength: 100 },
@@ -45,6 +46,14 @@ const invitationSchema = new Schema<InvitationRecord>({
   revokedAt: { type: Date, default: null },
 }, { timestamps: { createdAt: true, updatedAt: false } })
 export const Invitation = model<InvitationRecord>('BoardInvitation', invitationSchema)
+
+const joinSessionSchema = new Schema<{ boardId: string; code: string; sessionId: string; expiresAt: Date }>({
+  boardId: { type: String, required: true, unique: true },
+  code: { type: String, required: true, unique: true, select: false },
+  sessionId: { type: String, required: true },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } },
+})
+export const BoardJoinSession = model('BoardJoinSession', joinSessionSchema)
 
 type ReceiptRecord = { boardId: string; operationId: string; actorId: string; fingerprint: string; revision: number }
 const receiptSchema = new Schema<ReceiptRecord>({

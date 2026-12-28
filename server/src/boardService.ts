@@ -1,7 +1,7 @@
 import mongoose, { type ClientSession, type HydratedDocument } from 'mongoose'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { Board, BoardElement, Invitation, MutationReceipt, type BoardRecord, type Role } from './boardModels.js'
+import { Board, BoardElement, BoardJoinSession, Invitation, MutationReceipt, type BoardRecord, type Role } from './boardModels.js'
 import { ApiError } from './http.js'
 import { elementData, bulkMutation, objectId, type ElementOperation, listQuery, boardCreate, boardPatch, invitationCreate } from './boardValidation.js'
 import type { z } from 'zod'
@@ -14,9 +14,39 @@ const missing = () => new ApiError(404, 'NOT_FOUND', 'Board or resource not foun
 const forbidden = () => new ApiError(403, 'FORBIDDEN', 'Your role does not allow this action.')
 const conflict = (message: string) => new ApiError(409, 'CONFLICT', message)
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+const joinLifetime = 60 * 60 * 1000
+const invalidCode = () => new ApiError(404, 'INVALID_JOIN_CODE', 'This code is invalid or has expired.')
+async function startJoinSession(id: string, actor: string, onlyIfMissing = false) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const code = String(randomInt(10000)).padStart(4, '0')
+    try {
+      return await transaction(async session => {
+        const { board } = await access(id, actor, ['owner'], session)
+        const existing = await BoardJoinSession.findOne({ boardId: id, expiresAt: { $gt: new Date() } }).select('+code').session(session)
+        if (onlyIfMissing && existing) return { code: existing.code, expiresAt: existing.expiresAt, removed: [] as string[] }
+        if (existing?.code === code) return null
+        await BoardJoinSession.deleteMany({ boardId: { $ne: id }, expiresAt: { $lte: new Date() } }, { session })
+        const removed = board.members.filter(m => m.sessionId).map(m => m.userId)
+        board.members = board.members.filter(m => !m.sessionId)
+        if (removed.length) await touch(board, session)
+        const expiresAt = new Date(Date.now() + joinLifetime)
+        await BoardJoinSession.findOneAndUpdate({ boardId: id }, { code, expiresAt, sessionId: randomUUID() },
+          { upsert: true, session, returnDocument: 'after' })
+        return { code, expiresAt, removed }
+      }).then(result => {
+        if (!result) throw Object.assign(new Error('Retry code allocation'), { code: 11000 })
+        return result
+      })
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) continue
+      throw error
+    }
+  }
+  throw new ApiError(503, 'CODE_UNAVAILABLE', 'Could not allocate a code. Please try again.')
+}
 export function boardRole(board: Pick<BoardRecord, 'ownerId' | 'members'>, actorId: string): Role | null {
   if (board.ownerId === actorId) return 'owner'
-  return board.members.find(member => member.userId === actorId)?.role ?? null
+  return board.members.find(member => member.userId === actorId && (!member.expiresAt || member.expiresAt.getTime() > Date.now()))?.role ?? null
 }
 export function requireRole(board: Pick<BoardRecord, 'ownerId' | 'members'>, actorId: string, allowed: Role[]): Role {
   const role = boardRole(board, actorId)
@@ -50,7 +80,7 @@ function present(board: BoardDoc, role: Role) {
   return {
     id: board._id.toString(), title: board.title, description: board.description, ownerId: board.ownerId,
     visibility: board.visibility, background: board.background, role, revision: board.revision,
-    members: board.members.map(({ userId, role, joinedAt }) => ({ userId, role, joinedAt })),
+    members: board.members.filter(m => !m.expiresAt || m.expiresAt.getTime() > Date.now()).map(({ userId, role, joinedAt }) => ({ userId, role, joinedAt })),
     createdAt: board.createdAt, updatedAt: board.updatedAt,
   }
 }
@@ -67,9 +97,10 @@ const boardOperations = {
     return present(board, 'owner')
   },
   async list(actor: string, query: z.infer<typeof listQuery>) {
+    const activeMember = { members: { $elemMatch: { userId: actor, $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }] } } }
     const membership = query.scope === 'owned' ? { ownerId: actor }
-      : query.scope === 'shared' ? { 'members.userId': actor }
-      : { $or: [{ ownerId: actor }, { 'members.userId': actor }] }
+      : query.scope === 'shared' ? activeMember
+      : { $or: [{ ownerId: actor }, activeMember] }
     const escaped = query.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const filter = { ...membership, ...(query.q ? { $and: [{ $or: [
       { title: { $regex: escaped, $options: 'i' } }, { description: { $regex: escaped, $options: 'i' } },
@@ -82,7 +113,7 @@ const boardOperations = {
   },
   async get(id: string, actor: string) {
     const { board, role } = await access(id, actor, everyone)
-    return present(board, role)
+    return { ...present(board, role), accessExpiresAt: role === 'owner' ? undefined : board.members.find(m => m.userId === actor)?.expiresAt }
   },
   async update(id: string, actor: string, input: z.infer<typeof boardPatch>) {
     return transaction(async session => {
@@ -100,6 +131,7 @@ const boardOperations = {
       await unlinkBoardImages(id, session)
       await BoardElement.deleteMany({ boardId: id }, { session })
       await Invitation.deleteMany({ boardId: id }, { session })
+      await BoardJoinSession.deleteMany({ boardId: id }, { session })
       await MutationReceipt.deleteMany({ boardId: id }, { session })
       await Board.deleteOne({ _id: id }, { session })
       return { success: true }
@@ -257,6 +289,7 @@ const boardOperations = {
       if (!accept) return { title: board.title, role: invite.role, expiresAt: invite.expiresAt,
         boardId: board._id.toString(), currentRole: boardRole(board, actor) }
       if (boardRole(board, actor)) throw conflict('You already have access to this board.')
+      board.members = board.members.filter(m => m.userId !== actor)
       board.members.push({ userId: actor, role: invite.role, joinedAt: new Date() })
       await touch(board, session)
       return { board: present(board, invite.role) }
@@ -279,6 +312,51 @@ const boardOperations = {
 // All writes affecting room access or revisions share the same ordering as room delivery.
 export const boardService = {
   ...boardOperations,
+  async create(actor: string, input: z.infer<typeof boardCreate>) {
+    const board = await boardOperations.create(actor, input)
+    try { await startJoinSession(board.id, actor, true) }
+    catch { console.error('Could not initialize board join code; the owner can generate one from Share.') }
+    return board
+  },
+  joinCode(id: string, actor: string, rotate = false) {
+    return withBoardLock(id, async () => {
+      const result = await startJoinSession(id, actor, !rotate)
+      for (const userId of result.removed ?? []) publishBoardEvent({ type: 'member', boardId: id, userId, role: null })
+      return { code: result.code, expiresAt: result.expiresAt }
+    })
+  },
+  async joinByCode(code: string, actor: string) {
+    const found = await BoardJoinSession.findOne({ code, expiresAt: { $gt: new Date() } })
+    if (!found) throw invalidCode()
+    return withBoardLock(found.boardId, async () => {
+      const result = await transaction(async session => {
+        const current = await BoardJoinSession.findOne({ boardId: found.boardId, code, expiresAt: { $gt: new Date() } }).session(session)
+        if (!current) throw invalidCode()
+        const board = await Board.findById(found.boardId).session(session)
+        if (!board) throw invalidCode()
+        const role = boardRole(board, actor)
+        if (role) return { board: present(board, role) }
+        board.members = board.members.filter(m => m.userId !== actor)
+        board.members.push({ userId: actor, role: 'editor', joinedAt: new Date(), sessionId: current.sessionId, expiresAt: current.expiresAt })
+        await touch(board, session)
+        return { board: present(board, 'editor') }
+      })
+      publishBoardEvent({ type: 'changed', boardId: found.boardId })
+      return result
+    })
+  },
+  // Caller holds the board lock (the canvas termination handler).
+  async endJoinSessionLocked(id: string) {
+    const removed = await transaction(async session => {
+      await BoardJoinSession.deleteOne({ boardId: id }, { session })
+      const board = await Board.findById(id).session(session)
+      if (!board) return []
+      const users = board.members.filter(m => m.sessionId).map(m => m.userId)
+      if (users.length) { board.members = board.members.filter(m => !m.sessionId); await touch(board, session) }
+      return users
+    })
+    for (const userId of removed) publishBoardEvent({ type: 'member', boardId: id, userId, role: null })
+  },
   update(id: string, actor: string, input: z.infer<typeof boardPatch>) {
     return withBoardLock(id, async () => {
       const result = await boardOperations.update(id, actor, input)

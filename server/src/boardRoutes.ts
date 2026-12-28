@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express'
 import { z } from 'zod'
+import { rateLimit } from 'express-rate-limit'
 import { type AuthRequest } from './http.js'
 import { boardService } from './boardService.js'
 import { BoardPreference } from './boardModels.js'
@@ -13,6 +14,20 @@ const actor = (req: AuthRequest) => req.identity!.id
 export function boardRoutes(authenticate: RequestHandler) {
   const router = Router()
   router.use(authenticate)
+  const codeAttempts = rateLimit({ windowMs: 10 * 60 * 1000, limit: 5,
+    keyGenerator: req => actor(req), standardHeaders: 'draft-7', legacyHeaders: false,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many code attempts. Try again in 10 minutes.' } } })
+  const globalCodeAttempts = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20,
+    keyGenerator: () => 'all-code-attempts', standardHeaders: 'draft-7', legacyHeaders: false,
+    message: { error: { code: 'RATE_LIMITED', message: 'Code joining is busy. Try again shortly.' } } })
+  router.post('/join/code', globalCodeAttempts, codeAttempts, async (req, res) => {
+    const { code } = z.strictObject({ code: z.string().regex(/^\d{4}$/) }).parse(req.body)
+    res.json(await boardService.joinByCode(code, actor(req)))
+  })
+  router.post('/boards/:boardId/join-code', async (req, res) => {
+    const { rotate } = z.strictObject({ rotate: z.boolean().default(false) }).parse(req.body ?? {})
+    res.json(await boardService.joinCode(boardId(req), actor(req), rotate))
+  })
   async function decorate<T extends { id: string; ownerId: string; members: { userId: string }[] }>(boards: T[], userId: string) {
     const ids = [...new Set(boards.flatMap(b => [b.ownerId, ...b.members.map(m => m.userId)]))]
     const [users, preferences] = await Promise.all([

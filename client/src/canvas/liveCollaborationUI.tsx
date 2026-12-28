@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { LogOut, Share2, X } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
 import { api, json } from '../services/api'
 import { boardRepository, boardApiPath } from '../features/boards/repository'
 import type { Board } from '../features/boards/types'
@@ -57,15 +58,25 @@ export function LiveCursors({ connection, view }: { connection: BoardConnection;
     </motion.div>)}</div>
 }
 export function LiveCollaborationControls({ connection, board }: { connection: BoardConnection; board: Board }) {
+  const routeLocation = useLocation()
   const people = useSyncExternalStore(connection.subscribe, connection.people)
   const user = useAuth(s => s.user)!
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => Boolean((routeLocation.state as { showJoinCode?: boolean } | null)?.showJoinCode) && board.role === 'owner')
   const [current, setCurrent] = useState(board)
   const [role, setRole] = useState<'editor' | 'viewer'>('editor')
   const [link, setLink] = useState('')
   const [feedback, setFeedback] = useState('')
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
   const [busy, setBusy] = useState(false)
+  const [joinCode, setJoinCode] = useState<{ code: string; expiresAt: string } | null>(null)
+  useEffect(() => {
+    if (!open || board.role !== 'owner') return
+    let active = true
+    void api<{ code: string; expiresAt: string }>(boardApiPath(board.id) + '/join-code', json('POST', {}))
+      .then(result => { if (active) setJoinCode(result) })
+      .catch(e => { if (active) setFeedback(e instanceof Error ? e.message : 'Could not load the code.') })
+    return () => { active = false }
+  }, [open, board.id, board.role])
   useEffect(() => {
     if (!open || !dialog) return
     dialog.showModal()
@@ -97,6 +108,24 @@ export function LiveCollaborationControls({ connection, board }: { connection: B
       <p>Online now · {people.length}</p>
       <div className="participant-list">{people.map(p => <div className="participant-row" key={p.id}><span className="collab-avatar" style={{ background: p.color }}>{p.name[0]}</span><div><strong>{p.name}{p.local ? ' (you)' : ''}</strong><small>{p.role} · {p.presence}</small></div></div>)}</div>
       {board.role === 'owner' && <>
+        <div className="join-code-panel">
+          <h3>Session code</h3>
+          <p>Share this four-digit code with people who should edit this board. Access ends when the session expires or you end it.</p>
+          {joinCode ? <>
+            <strong className="join-code-number">{joinCode.code}</strong>
+            <small>Expires {new Date(joinCode.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+            <div className="invite-form">
+              <button onClick={() => void run(async () => { await navigator.clipboard.writeText(joinCode.code); setFeedback('Code copied.') })}>Copy code</button>
+              <button disabled={busy} onClick={() => {
+                if (!window.confirm('Generate a new code? Current code guests will lose access.')) return
+                void run(async () => {
+                  const next = await api<{ code: string; expiresAt: string }>(boardApiPath(board.id) + '/join-code', json('POST', { rotate: true }))
+                  setJoinCode(next); setFeedback('New code generated.')
+                })
+              }}>New code</button>
+            </div>
+          </> : <p role="status">Loading code…</p>}
+        </div>
         <h3>Members</h3>
         <div className="participant-list">{current.members?.map(m => <div className="participant-row" key={m.userId}><div><strong>{m.name}</strong></div>
           <select disabled={busy} aria-label={'Role for ' + m.name} value={m.role} onChange={e => void member(m.userId, e.target.value as 'editor' | 'viewer')}>
