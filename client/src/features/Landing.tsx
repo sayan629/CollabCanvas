@@ -91,7 +91,13 @@ export function Landing() {
   const auth = requested === 'login' || requested === 'register' ? requested : null
   function setAuth(mode: 'login' | 'register' | null) {
     if (mode && user) { navigate('/dashboard'); return }
-    setParams(mode ? { auth: mode } : {}, { replace: true })
+    const next = new URLSearchParams()
+    if (mode) {
+      next.set('auth', mode)
+      const destination = params.get('returnTo')
+      if (destination) next.set('returnTo', destination)
+    }
+    setParams(next, { replace: true })
   }
   const reduced = useReducedMotion()
   const { scrollYProgress } = useScroll()
