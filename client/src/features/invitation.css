@@ -1,0 +1,35 @@
+.invitation-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.invitation-card {
+  width: min(100%, 470px);
+  display: grid;
+  gap: 14px;
+  padding: clamp(22px, 5vw, 38px);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+.invitation-kicker {
+  font: 700 11px/1.4 Consolas, monospace;
+  letter-spacing: .12em;
+  color: var(--muted);
+}
+.invitation-card h1 { font-size: clamp(32px, 7vw, 46px); margin: 0; }
+.invitation-card h2 { font-size: 23px; font-weight: 700; }
+.invitation-card p { line-height: 1.5; color: var(--muted); }
+.invitation-account { font-size: 13px; overflow-wrap: anywhere; }
+.invitation-primary, .invitation-back {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+.invitation-primary { background: #25C77A; color: #111418; border: 1px solid #25C77A; }
+.invitation-primary:disabled { opacity: .65; cursor: wait; }
+.invitation-back { background: transparent; color: var(--text); border: 1px solid var(--border); }

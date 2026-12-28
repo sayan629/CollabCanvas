@@ -254,7 +254,8 @@ const boardOperations = {
       if (!invite || invite.revokedAt || invite.expiresAt.getTime() <= Date.now()) throw new ApiError(404, 'INVALID_INVITATION', 'Invitation is invalid or expired.')
       const board = await Board.findById(invite.boardId).session(session)
       if (!board) throw missing()
-      if (!accept) return { title: board.title, role: invite.role, expiresAt: invite.expiresAt }
+      if (!accept) return { title: board.title, role: invite.role, expiresAt: invite.expiresAt,
+        boardId: board._id.toString(), currentRole: boardRole(board, actor) }
       if (boardRole(board, actor)) throw conflict('You already have access to this board.')
       board.members.push({ userId: actor, role: invite.role, joinedAt: new Date() })
       await touch(board, session)
